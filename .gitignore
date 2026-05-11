@@ -1,6 +1,9 @@
 # Build directory
 build/
 
+# Distribution / assets
+dist/
+
 # IDE
 .vscode/
 .idea/
