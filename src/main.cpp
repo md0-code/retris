@@ -2,13 +2,14 @@
 #include "Menu.hpp"
 #include "Renderer.hpp"
 #include "InputHandler.hpp"
-#include <SFML/Graphics.hpp>
+#include <SDL.h>
 #include <iostream>
 #include <memory>
+#include <chrono>
 
 using namespace retris;
 
-int main() {
+extern "C" int main(int argc, char* argv[]) {
     Renderer renderer;
     if (!renderer.initialize()) {
         std::cerr << "Failed to initialize renderer. Make sure a system font is available." << std::endl;
@@ -19,12 +20,12 @@ int main() {
     Menu menu;
     InputHandler input;
 
-    sf::Clock clock;
+    auto lastTime = std::chrono::steady_clock::now();
     GameState currentState = GameState::Menu;
     bool running = true;
 
     // Menu input bindings
-    auto menuInput = [&](sf::Keyboard::Key key) {
+    auto menuInput = [&](SDL_Keycode key) {
         menu.handleInput(key);
         if (menu.shouldStartGame()) {
             GameSettings settings = menu.getSettings();
@@ -45,25 +46,25 @@ int main() {
     };
 
     // Game input bindings
-    input.bind(sf::Keyboard::Left, [&]() {
+    input.bind(SDLK_LEFT, [&]() {
         if (currentState == GameState::Playing) game.movePiece(-1, 0);
     });
-    input.bind(sf::Keyboard::Right, [&]() {
+    input.bind(SDLK_RIGHT, [&]() {
         if (currentState == GameState::Playing) game.movePiece(1, 0);
     });
-    input.bind(sf::Keyboard::Up, [&]() {
+    input.bind(SDLK_UP, [&]() {
         if (currentState == GameState::Playing) game.rotatePiece(true);
     });
-    input.bind(sf::Keyboard::Down, [&]() {
+    input.bind(SDLK_DOWN, [&]() {
         if (currentState == GameState::Playing) game.movePiece(0, 1);
     });
-    input.bind(sf::Keyboard::Space, [&]() {
+    input.bind(SDLK_SPACE, [&]() {
         if (currentState == GameState::Playing) game.hardDrop();
     });
-    input.bind(sf::Keyboard::C, [&]() {
+    input.bind(SDLK_c, [&]() {
         if (currentState == GameState::Playing) game.holdPiece();
     });
-    input.bind(sf::Keyboard::P, [&]() {
+    input.bind(SDLK_p, [&]() {
         if (currentState == GameState::Playing) {
             game.pause();
             currentState = GameState::Paused;
@@ -72,21 +73,23 @@ int main() {
             currentState = GameState::Playing;
         }
     });
-    input.bind(sf::Keyboard::F11, [&]() {
+    input.bind(SDLK_F11, [&]() {
         renderer.toggleFullscreen();
     });
 
     while (running) {
-        float deltaTime = clock.restart().asSeconds();
+        auto now = std::chrono::steady_clock::now();
+        float deltaTime = std::chrono::duration<float>(now - lastTime).count();
+        lastTime = now;
         deltaTime = std::min(deltaTime, 0.1f); // cap delta to avoid huge jumps
 
-        sf::Event event;
-        while (renderer.getWindow().pollEvent(event)) {
-            if (event.type == sf::Event::Closed) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT) {
                 running = false;
             }
-            if (event.type == sf::Event::KeyPressed) {
-                if (event.key.code == sf::Keyboard::Escape) {
+            if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
+                if (event.key.keysym.sym == SDLK_ESCAPE) {
                     if (currentState == GameState::Playing) {
                         game.pause();
                         currentState = GameState::Paused;
@@ -96,13 +99,13 @@ int main() {
                         currentState = GameState::Menu;
                     } else if (currentState == GameState::Menu) {
                         // Let menu handle escape
-                        menuInput(event.key.code);
+                        menuInput(event.key.keysym.sym);
                     }
                 } else if (currentState == GameState::Menu || currentState == GameState::GameOver) {
-                    if (currentState == GameState::GameOver && event.key.code == sf::Keyboard::Enter) {
+                    if (currentState == GameState::GameOver && event.key.keysym.sym == SDLK_RETURN) {
                         currentState = GameState::Menu;
                     } else {
-                        menuInput(event.key.code);
+                        menuInput(event.key.keysym.sym);
                     }
                 } else {
                     input.handleEvent(event);

@@ -1,7 +1,29 @@
 #include "Menu.hpp"
+#include "Renderer.hpp"
 #include <cmath>
+#include <fstream>
+#include <sstream>
+#include <iostream>
+#include <algorithm>
+#include <cctype>
 
 namespace retris {
+
+namespace {
+    std::string trim(const std::string& s) {
+        size_t start = s.find_first_not_of(" \t\r\n");
+        if (start == std::string::npos) return "";
+        size_t end = s.find_last_not_of(" \t\r\n");
+        return s.substr(start, end - start + 1);
+    }
+
+    std::string toLower(const std::string& s) {
+        std::string result = s;
+        std::transform(result.begin(), result.end(), result.begin(),
+            [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
+        return result;
+    }
+}
 
 Menu::Menu()
     : state_(MenuState::Main)
@@ -14,7 +36,60 @@ Menu::Menu()
     , showCursor_(true)
 {
     settings_.blockColors = getDefaultColors();
+    loadConfig();
     buildMainMenu();
+}
+
+Menu::~Menu() {
+    saveConfig();
+}
+
+void Menu::loadConfig() {
+    std::ifstream file("retris.yaml");
+    if (!file) return;
+
+    std::string line;
+    while (std::getline(file, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+
+        size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+
+        std::string key = trim(line.substr(0, colon));
+        std::string value = trim(line.substr(colon + 1));
+
+        if (key == "start_level") {
+            settings_.startLevel = std::stoi(value);
+        } else if (key == "trash_lines") {
+            settings_.trashLines = std::stoi(value);
+        } else if (key == "repeat_delay") {
+            settings_.repeatDelay = std::stof(value);
+        } else if (key == "repeat_interval") {
+            settings_.repeatInterval = std::stof(value);
+        } else if (key == "shader_enabled") {
+            settings_.shaderEnabled = (toLower(value) == "true" || value == "1");
+        } else if (key == "color_preset") {
+            colorPresetIndex_ = std::stoi(value);
+            auto presets = getColorPresets();
+            if (colorPresetIndex_ >= 0 && colorPresetIndex_ < static_cast<int>(presets.size())) {
+                settings_.blockColors = presets[colorPresetIndex_].colors;
+            }
+        }
+    }
+}
+
+void Menu::saveConfig() const {
+    std::ofstream file("retris.yaml");
+    if (!file) return;
+
+    file << "# Retris configuration\n";
+    file << "start_level: " << settings_.startLevel << "\n";
+    file << "trash_lines: " << settings_.trashLines << "\n";
+    file << "repeat_delay: " << settings_.repeatDelay << "\n";
+    file << "repeat_interval: " << settings_.repeatInterval << "\n";
+    file << "shader_enabled: " << (settings_.shaderEnabled ? "true" : "false") << "\n";
+    file << "color_preset: " << colorPresetIndex_ << "\n";
 }
 
 void Menu::setState(MenuState state) {
@@ -23,15 +98,23 @@ void Menu::setState(MenuState state) {
     switch (state) {
         case MenuState::Main: buildMainMenu(); break;
         case MenuState::Settings: buildSettingsMenu(); break;
-        case MenuState::Colors: buildColorsMenu(); break;
     }
+}
+
+std::string Menu::getPresetShortName(int index) const {
+    auto presets = getColorPresets();
+    if (index < 0 || index >= static_cast<int>(presets.size())) return "CLASSIC";
+    const std::string& name = presets[index].name;
+    if (name == "MONOCHROME") return "MONO";
+    if (name == "PHOSPHOR GREEN") return "GREEN";
+    return name;
 }
 
 void Menu::buildMainMenu() {
     items_.clear();
-    items_.push_back({"PLAY", [this]() { startGame_ = true; }, true, sf::Color::Green});
-    items_.push_back({"SETTINGS", [this]() { setState(MenuState::Settings); }, true, sf::Color::White});
-    items_.push_back({"QUIT", [this]() { quitRequested_ = true; }, true, sf::Color::White});
+    items_.push_back({"PLAY", [this]() { startGame_ = true; }, true, Color::Green});
+    items_.push_back({"SETTINGS", [this]() { setState(MenuState::Settings); }, true, Color::White});
+    items_.push_back({"QUIT", [this]() { quitRequested_ = true; }, true, Color::White});
 }
 
 void Menu::buildSettingsMenu() {
@@ -48,103 +131,102 @@ void Menu::buildSettingsMenu() {
         return buf;
     };
 
-    items_.push_back({"START LEVEL", nullptr, true, sf::Color::White,
+    items_.push_back({"START LEVEL", nullptr, true, Color::White,
         [this]() {
             settings_.startLevel = ((settings_.startLevel - 2 + 10) % 10) + 1;
+            saveConfig();
             buildSettingsMenu();
         },
         [this]() {
             settings_.startLevel = settings_.startLevel % 10 + 1;
+            saveConfig();
             buildSettingsMenu();
         },
         std::to_string(settings_.startLevel)
     });
-    items_.push_back({"TRASH LINES", nullptr, true, sf::Color::White,
+    items_.push_back({"TRASH LINES", nullptr, true, Color::White,
         [this]() {
             settings_.trashLines = (settings_.trashLines + 10) % 11;
+            saveConfig();
             buildSettingsMenu();
         },
         [this]() {
             settings_.trashLines = (settings_.trashLines + 1) % 11;
+            saveConfig();
             buildSettingsMenu();
         },
         std::to_string(settings_.trashLines)
     });
-    items_.push_back({"REPEAT DELAY", nullptr, true, sf::Color::White,
+    items_.push_back({"REPEAT DELAY", nullptr, true, Color::White,
         [this]() {
             settings_.repeatDelay = std::max(0.05f, settings_.repeatDelay - 0.05f);
+            saveConfig();
             buildSettingsMenu();
         },
         [this]() {
             settings_.repeatDelay = std::min(0.40f, settings_.repeatDelay + 0.05f);
+            saveConfig();
             buildSettingsMenu();
         },
         fmtDelay() + "s"
     });
-    items_.push_back({"REPEAT INTERVAL", nullptr, true, sf::Color::White,
+    items_.push_back({"REPEAT INTERVAL", nullptr, true, Color::White,
         [this]() {
             settings_.repeatInterval = std::max(0.01f, settings_.repeatInterval - 0.01f);
+            saveConfig();
             buildSettingsMenu();
         },
         [this]() {
             settings_.repeatInterval = std::min(0.10f, settings_.repeatInterval + 0.01f);
+            saveConfig();
             buildSettingsMenu();
         },
         fmtInterval() + "s"
     });
-    items_.push_back({"BLOCK COLORS", [this]() { setState(MenuState::Colors); }, true, sf::Color::White, nullptr, nullptr, getColorPresets()[colorPresetIndex_].name});
-    items_.push_back({"RETRO CRT EFFECT", nullptr, true, sf::Color::White,
-        [this]() {
-            settings_.shaderEnabled = !settings_.shaderEnabled;
-            toggleShader_ = true;
-            buildSettingsMenu();
-        },
-        [this]() {
-            settings_.shaderEnabled = !settings_.shaderEnabled;
-            toggleShader_ = true;
-            buildSettingsMenu();
-        },
-        settings_.shaderEnabled ? "ON" : "OFF"
-    });
-    items_.push_back({"RETURN TO MAIN MENU", [this]() { setState(MenuState::Main); }, true, sf::Color::Green});
-}
-
-void Menu::buildColorsMenu() {
-    items_.clear();
-
-    items_.push_back({"PRESET: " + getColorPresets()[colorPresetIndex_].name,
-        nullptr, true, sf::Color::White,
+    items_.push_back({"PALETTE", nullptr, true, Color::White,
         [this]() {
             auto presets = getColorPresets();
             colorPresetIndex_ = (colorPresetIndex_ - 1 + static_cast<int>(presets.size())) % static_cast<int>(presets.size());
             settings_.blockColors = presets[colorPresetIndex_].colors;
-            buildColorsMenu();
+            saveConfig();
+            buildSettingsMenu();
         },
         [this]() {
             auto presets = getColorPresets();
             colorPresetIndex_ = (colorPresetIndex_ + 1) % static_cast<int>(presets.size());
             settings_.blockColors = presets[colorPresetIndex_].colors;
-            buildColorsMenu();
-        }
+            saveConfig();
+            buildSettingsMenu();
+        },
+        getPresetShortName(colorPresetIndex_)
     });
-
-    const char* names[] = {"I", "O", "T", "S", "Z", "J", "L"};
-    for (int i = 0; i < 7; ++i) {
-        items_.push_back({names[i], nullptr, false, settings_.blockColors[i]});
-    }
-
-    items_.push_back({"BACK", [this]() { setState(MenuState::Settings); }, true, sf::Color::White});
+    items_.push_back({"RETRO CRT EFFECT", nullptr, true, Color::White,
+        [this]() {
+            settings_.shaderEnabled = !settings_.shaderEnabled;
+            toggleShader_ = true;
+            saveConfig();
+            buildSettingsMenu();
+        },
+        [this]() {
+            settings_.shaderEnabled = !settings_.shaderEnabled;
+            toggleShader_ = true;
+            saveConfig();
+            buildSettingsMenu();
+        },
+        settings_.shaderEnabled ? "ON" : "OFF"
+    });
+    items_.push_back({"RETURN TO MAIN MENU", [this]() { setState(MenuState::Main); }, true, Color::Green});
 }
 
-void Menu::handleInput(sf::Keyboard::Key key) {
+void Menu::handleInput(SDL_Keycode key) {
     // Handle left/right arrows for adjustable items
-    if (key == sf::Keyboard::Left || key == sf::Keyboard::Right) {
+    if (key == SDLK_LEFT || key == SDLK_RIGHT) {
         if (selectedIndex_ >= 0 && selectedIndex_ < static_cast<int>(items_.size())) {
-            if (key == sf::Keyboard::Left && items_[selectedIndex_].onLeft) {
+            if (key == SDLK_LEFT && items_[selectedIndex_].onLeft) {
                 items_[selectedIndex_].onLeft();
                 return;
             }
-            if (key == sf::Keyboard::Right && items_[selectedIndex_].onRight) {
+            if (key == SDLK_RIGHT && items_[selectedIndex_].onRight) {
                 items_[selectedIndex_].onRight();
                 return;
             }
@@ -152,26 +234,25 @@ void Menu::handleInput(sf::Keyboard::Key key) {
     }
 
     switch (key) {
-        case sf::Keyboard::Up:
+        case SDLK_UP:
             do {
                 selectedIndex_ = (selectedIndex_ - 1 + static_cast<int>(items_.size())) % items_.size();
             } while (!items_[selectedIndex_].selectable);
             break;
-        case sf::Keyboard::Down:
+        case SDLK_DOWN:
             do {
                 selectedIndex_ = (selectedIndex_ + 1) % items_.size();
             } while (!items_[selectedIndex_].selectable);
             break;
-        case sf::Keyboard::Enter:
+        case SDLK_RETURN:
             if (selectedIndex_ >= 0 && selectedIndex_ < static_cast<int>(items_.size())) {
                 if (items_[selectedIndex_].action) {
                     items_[selectedIndex_].action();
                 }
             }
             break;
-        case sf::Keyboard::Escape:
+        case SDLK_ESCAPE:
             if (state_ == MenuState::Settings) setState(MenuState::Main);
-            else if (state_ == MenuState::Colors) setState(MenuState::Settings);
             else if (state_ == MenuState::Main) quitRequested_ = true;
             break;
         default:
@@ -183,11 +264,13 @@ void Menu::update(float /*deltaTime*/) {
     // blinking removed to prevent menu flicker
 }
 
-void Menu::render(sf::RenderTarget& target, const sf::Font& font) const {
-    sf::Vector2u size = target.getSize();
-    float centerX = size.x / 2.0f;
-    float startY = size.y / 4.0f;
-    float scaleFactor = size.y / 1080.0f;
+void Menu::render(Renderer* renderer) const {
+    int windowW = 0, windowH = 0;
+    SDL_GetWindowSize(renderer->getWindow(), &windowW, &windowH);
+
+    float centerX = windowW / 2.0f;
+    float startY = windowH / 4.0f;
+    float scaleFactor = windowH / 1080.0f;
     float spacing = 80.0f * scaleFactor;
     int baseFontSize = static_cast<int>(56 * scaleFactor);
 
@@ -195,42 +278,29 @@ void Menu::render(sf::RenderTarget& target, const sf::Font& font) const {
     float menuStartY = startY;
     {
         const char* titleChars = "RETRIS";
-        const sf::Color titleColors[] = {
-            sf::Color(255, 0, 0),     // R - Red
-            sf::Color(255, 165, 0),   // E - Orange
-            sf::Color(255, 255, 0),   // T - Yellow
-            sf::Color(0, 255, 0),     // R - Green
-            sf::Color(0, 255, 255),   // I - Cyan
-            sf::Color(148, 0, 211)    // S - Purple
+        const Color titleColors[] = {
+            Color(255, 0, 0),     // R - Red
+            Color(255, 165, 0),   // E - Orange
+            Color(255, 255, 0),   // T - Yellow
+            Color(0, 255, 0),     // R - Green
+            Color(0, 255, 255),   // I - Cyan
+            Color(148, 0, 211)    // S - Purple
         };
         int titleSize = static_cast<int>(144 * scaleFactor);
         float letterSpacing = 20.0f * scaleFactor;
         float totalWidth = 0.0f;
         std::vector<float> charWidths;
         for (int i = 0; i < 6; ++i) {
-            sf::Text t;
-            t.setFont(font);
-            t.setString(titleChars[i]);
-            t.setCharacterSize(titleSize);
-            t.setStyle(sf::Text::Bold);
-            sf::FloatRect b = t.getLocalBounds();
-            charWidths.push_back(b.width);
-            totalWidth += b.width;
+            int w = 0, h = 0;
+            renderer->measureText(std::string(1, titleChars[i]), titleSize, true, w, h);
+            charWidths.push_back(static_cast<float>(w));
+            totalWidth += static_cast<float>(w);
         }
         totalWidth += letterSpacing * 5;
         float x = centerX - totalWidth / 2.0f;
         float y = startY - 60 * scaleFactor;
         for (int i = 0; i < 6; ++i) {
-            sf::Text t;
-            t.setFont(font);
-            t.setString(titleChars[i]);
-            t.setCharacterSize(titleSize);
-            t.setFillColor(titleColors[i]);
-            t.setStyle(sf::Text::Bold);
-            sf::FloatRect b = t.getLocalBounds();
-            t.setOrigin(b.left, b.top + b.height / 2);
-            t.setPosition(x, y);
-            target.draw(t);
+            renderer->drawText(std::string(1, titleChars[i]), x, y, titleSize, titleColors[i], false, true, true);
             x += charWidths[i] + letterSpacing;
         }
         menuStartY = startY + 100 * scaleFactor;
@@ -245,82 +315,32 @@ void Menu::render(sf::RenderTarget& target, const sf::Font& font) const {
             float labelX = centerX - 450.0f * scaleFactor;
             float valueX = centerX + 450.0f * scaleFactor;
 
-            sf::Text label;
-            label.setFont(font);
-            label.setString(items_[i].text);
-            label.setCharacterSize(baseFontSize);
-            label.setFillColor(isSelected ? sf::Color::Yellow : items_[i].color);
-            label.setStyle(isSelected ? sf::Text::Bold : sf::Text::Regular);
-            if (isSelected && showCursor_) {
-                label.setString("> " + items_[i].text);
-            }
-            sf::FloatRect lb = label.getLocalBounds();
-            label.setOrigin(lb.left, lb.top + lb.height / 2);
-            label.setPosition(labelX, itemY);
-            target.draw(label);
+            std::string labelText = isSelected && showCursor_ ? "> " + items_[i].text : items_[i].text;
+            Color labelColor = isSelected ? Color::Yellow : items_[i].color;
+            renderer->drawText(labelText, labelX, itemY, baseFontSize, labelColor, false, true, isSelected);
 
-            sf::Text value;
-            value.setFont(font);
-            value.setString(items_[i].value);
-            value.setCharacterSize(baseFontSize);
-            value.setFillColor(isSelected ? sf::Color::Yellow : items_[i].color);
-            value.setStyle(isSelected ? sf::Text::Bold : sf::Text::Regular);
-            if (isSelected && showCursor_) {
-                value.setString(items_[i].value + " <");
-            }
-            sf::FloatRect vb = value.getLocalBounds();
-            value.setOrigin(vb.left + vb.width, vb.top + vb.height / 2);
-            value.setPosition(valueX, itemY);
-            target.draw(value);
+            std::string valueText = isSelected && showCursor_ ? items_[i].value + " <" : items_[i].value;
+            Color valueColor = isSelected ? Color::Yellow : items_[i].color;
+            // Measure value text to right-align
+            int vw = 0, vh = 0;
+            renderer->measureText(valueText, baseFontSize, isSelected, vw, vh);
+            renderer->drawText(valueText, valueX - vw, itemY, baseFontSize, valueColor, false, true, isSelected);
         } else {
             // Other menus: centered single text
-            sf::Text text;
-            text.setFont(font);
-            text.setString(items_[i].text);
-            text.setCharacterSize(baseFontSize);
-
+            std::string text = items_[i].text;
+            Color textColor = items_[i].color;
+            bool bold = false;
             if (isSelected) {
-                text.setFillColor(sf::Color::Yellow);
-                text.setStyle(sf::Text::Bold);
+                textColor = Color::Yellow;
+                bold = true;
                 if (showCursor_) {
-                    text.setString("> " + items_[i].text + " <");
+                    text = "> " + items_[i].text + " <";
                 }
-            } else {
-                text.setFillColor(items_[i].color);
-                text.setStyle(sf::Text::Regular);
             }
-
-            sf::FloatRect bounds = text.getLocalBounds();
-            text.setOrigin(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-            text.setPosition(centerX, itemY);
-            target.draw(text);
+            renderer->drawText(text, centerX, itemY, baseFontSize, textColor, true, true, bold);
         }
     }
 
-    if (state_ == MenuState::Colors) {
-        // Draw color preview blocks next to each piece name
-        const char* pieceNames[] = {"I", "O", "T", "S", "Z", "J", "L"};
-        float previewX = centerX + 120.0f * scaleFactor;
-        float blockSize = 30.0f * scaleFactor;
-        for (int i = 0; i < 7; ++i) {
-            sf::RectangleShape block(sf::Vector2f(blockSize, blockSize));
-            block.setFillColor(settings_.blockColors[i]);
-            // piece name items start at index 1 (after PRESET row)
-            float blockY = menuStartY + (i + 1) * spacing - blockSize / 2.0f;
-            block.setPosition(previewX, blockY);
-            target.draw(block);
-        }
-
-        sf::Text hint;
-        hint.setFont(font);
-        hint.setString("LEFT/RIGHT: Change Preset");
-        hint.setCharacterSize(static_cast<int>(36 * scaleFactor));
-        hint.setFillColor(sf::Color(200, 200, 200));
-        sf::FloatRect hb = hint.getLocalBounds();
-        hint.setOrigin(hb.width / 2, hb.height / 2);
-        hint.setPosition(centerX, size.y - 40.0f * scaleFactor);
-        target.draw(hint);
-    }
 }
 
 } // namespace retris

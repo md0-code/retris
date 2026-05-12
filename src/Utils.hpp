@@ -1,9 +1,48 @@
 #pragma once
-#include <SFML/Graphics.hpp>
+#include <cstdint>
 #include <vector>
 #include <string>
 
 namespace retris {
+
+// Simple color struct to replace sf::Color
+struct Color {
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t a;
+
+    Color() : r(0), g(0), b(0), a(255) {}
+    Color(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha = 255)
+        : r(red), g(green), b(blue), a(alpha) {}
+
+    bool operator==(const Color& other) const {
+        return r == other.r && g == other.g && b == other.b && a == other.a;
+    }
+    bool operator!=(const Color& other) const {
+        return !(*this == other);
+    }
+
+    static const Color Transparent;
+    static const Color Black;
+    static const Color White;
+    static const Color Red;
+    static const Color Green;
+    static const Color Blue;
+    static const Color Yellow;
+    static const Color Cyan;
+    static const Color Magenta;
+};
+
+inline const Color Color::Transparent(0, 0, 0, 0);
+inline const Color Color::Black(0, 0, 0);
+inline const Color Color::White(255, 255, 255);
+inline const Color Color::Red(255, 0, 0);
+inline const Color Color::Green(0, 255, 0);
+inline const Color Color::Blue(0, 0, 255);
+inline const Color Color::Yellow(255, 255, 0);
+inline const Color Color::Cyan(0, 255, 255);
+inline const Color Color::Magenta(255, 0, 255);
 
 // Game constants
 constexpr int BOARD_WIDTH = 10;
@@ -24,83 +63,65 @@ struct GameSettings {
     float repeatDelay = 0.17f;
     float repeatInterval = 0.03f;
     bool shaderEnabled = true;
-    std::vector<sf::Color> blockColors;
+    std::vector<Color> blockColors;
 };
 
 // Default colors for pieces
-inline std::vector<sf::Color> getDefaultColors() {
+inline std::vector<Color> getDefaultColors() {
     return {
-        sf::Color::Cyan,    // I
-        sf::Color::Yellow,  // O
-        sf::Color::Magenta, // T
-        sf::Color::Green,   // S
-        sf::Color::Red,     // Z
-        sf::Color::Blue,    // J
-        sf::Color(255, 165, 0) // L (Orange)
+        Color::Cyan,    // I
+        Color::Yellow,  // O
+        Color::Magenta, // T
+        Color::Green,   // S
+        Color::Red,     // Z
+        Color::Blue,    // J
+        Color(255, 165, 0) // L (Orange)
     };
 }
 
 // Color presets
 struct ColorPreset {
     std::string name;
-    std::vector<sf::Color> colors;
+    std::vector<Color> colors;
 };
 
 inline std::vector<ColorPreset> getColorPresets() {
     return {
         {"CLASSIC", {
-            sf::Color::Cyan,       // I
-            sf::Color::Yellow,     // O
-            sf::Color::Magenta,    // T
-            sf::Color::Green,      // S
-            sf::Color::Red,        // Z
-            sf::Color::Blue,       // J
-            sf::Color(255, 165, 0) // L (Orange)
-        }},
-        {"PASTEL", {
-            sf::Color(128, 205, 232), // I - soft cyan
-            sf::Color(255, 243, 176), // O - soft yellow
-            sf::Color(216, 160, 216), // T - soft magenta
-            sf::Color(176, 224, 144), // S - soft green
-            sf::Color(240, 144, 144), // Z - soft red
-            sf::Color(144, 176, 240), // J - soft blue
-            sf::Color(255, 192, 128)  // L - soft orange
-        }},
-        {"NEON", {
-            sf::Color(0, 255, 255),   // I - electric cyan
-            sf::Color(255, 255, 0),   // O - electric yellow
-            sf::Color(255, 0, 255),   // T - electric magenta
-            sf::Color(0, 255, 64),    // S - electric green
-            sf::Color(255, 48, 48),   // Z - electric red
-            sf::Color(64, 64, 255),   // J - electric blue
-            sf::Color(255, 128, 0)    // L - electric orange
+            Color::Cyan,       // I
+            Color::Yellow,     // O
+            Color::Magenta,    // T
+            Color::Green,      // S
+            Color::Red,        // Z
+            Color::Blue,       // J
+            Color(255, 165, 0) // L (Orange)
         }},
         {"MONOCHROME", {
-            sf::Color(220, 220, 220), // I - light gray
-            sf::Color(180, 180, 180), // O
-            sf::Color(140, 140, 140), // T
-            sf::Color(200, 200, 200), // S
-            sf::Color(100, 100, 100), // Z
-            sf::Color(160, 160, 160), // J
-            sf::Color(120, 120, 120)  // L
+            Color(220, 220, 220), // I - light gray
+            Color(180, 180, 180), // O
+            Color(140, 140, 140), // T
+            Color(200, 200, 200), // S
+            Color(100, 100, 100), // Z
+            Color(160, 160, 160), // J
+            Color(120, 120, 120)  // L
         }},
-        {"RETRO", {
-            sf::Color(155, 188, 15),  // I - lightest
-            sf::Color(139, 172, 15),  // O
-            sf::Color(48, 98, 48),    // T
-            sf::Color(15, 56, 15),    // S
-            sf::Color(100, 140, 15),  // Z
-            sf::Color(15, 56, 15),    // J
-            sf::Color(48, 98, 48)     // L
+        {"AMBER", {
+            Color(255, 176, 0),   // I - bright amber
+            Color(255, 160, 0),   // O
+            Color(255, 144, 0),   // T
+            Color(255, 192, 0),   // S
+            Color(255, 128, 0),   // Z
+            Color(255, 208, 0),   // J
+            Color(255, 112, 0)    // L
         }},
-        {"OCEAN", {
-            sf::Color(0, 200, 200),   // I - teal
-            sf::Color(100, 200, 255), // O - sky blue
-            sf::Color(0, 128, 200),   // T - ocean blue
-            sf::Color(64, 224, 160),  // S - sea green
-            sf::Color(200, 80, 80),   // Z - coral
-            sf::Color(30, 60, 180),   // J - deep blue
-            sf::Color(255, 180, 100)  // L - sand
+        {"PHOSPHOR GREEN", {
+            Color(51, 255, 51),   // I - bright green
+            Color(0, 255, 0),     // O
+            Color(0, 200, 0),     // T
+            Color(100, 255, 100), // S
+            Color(0, 150, 0),     // Z
+            Color(80, 255, 80),   // J
+            Color(0, 180, 0)      // L
         }}
     };
 }

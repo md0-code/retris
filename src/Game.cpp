@@ -143,7 +143,7 @@ void Game::lockPieceAndSpawn() {
     if (colorIdx >= 0 && colorIdx < static_cast<int>(settings_.blockColors.size())) {
         board_.lockPiece(*currentPiece_, settings_.blockColors[colorIdx]);
     } else {
-        board_.lockPiece(*currentPiece_, sf::Color::White);
+        board_.lockPiece(*currentPiece_, Color::White);
     }
 
     int lines = board_.clearLines();

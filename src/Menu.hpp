@@ -1,23 +1,24 @@
 #pragma once
 #include "Utils.hpp"
-#include <SFML/Graphics.hpp>
+#include <SDL.h>
 #include <functional>
 #include <vector>
 #include <string>
 
 namespace retris {
 
+class Renderer; // forward declaration
+
 enum class MenuState {
     Main,
-    Settings,
-    Colors
+    Settings
 };
 
 struct MenuItem {
     std::string text;
     std::function<void()> action;
     bool selectable;
-    sf::Color color;
+    Color color;
     std::function<void()> onLeft;
     std::function<void()> onRight;
     std::string value; // right-aligned value for settings menus
@@ -26,10 +27,11 @@ struct MenuItem {
 class Menu {
 public:
     Menu();
+    ~Menu();
 
-    void handleInput(sf::Keyboard::Key key);
+    void handleInput(SDL_Keycode key);
     void update(float deltaTime);
-    void render(sf::RenderTarget& target, const sf::Font& font) const;
+    void render(Renderer* renderer) const;
 
     bool shouldStartGame() const { return startGame_; }
     bool shouldQuit() const { return quitRequested_; }
@@ -53,8 +55,11 @@ private:
 
     void buildMainMenu();
     void buildSettingsMenu();
-    void buildColorsMenu();
     void setState(MenuState state);
+    std::string getPresetShortName(int index) const;
+
+    void loadConfig();
+    void saveConfig() const;
 };
 
 } // namespace retris

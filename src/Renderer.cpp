@@ -4,6 +4,38 @@
 #include <fstream>
 #include <sstream>
 
+// Define OpenGL constants missing from Windows GL/gl.h (OpenGL 1.1 only)
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F
+#endif
+#ifndef GL_VERTEX_SHADER
+#define GL_VERTEX_SHADER 0x8B31
+#endif
+#ifndef GL_FRAGMENT_SHADER
+#define GL_FRAGMENT_SHADER 0x8B30
+#endif
+#ifndef GL_COMPILE_STATUS
+#define GL_COMPILE_STATUS 0x8B81
+#endif
+#ifndef GL_LINK_STATUS
+#define GL_LINK_STATUS 0x8B82
+#endif
+#ifndef GL_BGRA
+#define GL_BGRA 0x80E1
+#endif
+#ifndef GL_TEXTURE0
+#define GL_TEXTURE0 0x84C0
+#endif
+#ifndef GL_FRAMEBUFFER
+#define GL_FRAMEBUFFER 0x8D40
+#endif
+#ifndef GL_COLOR_ATTACHMENT0
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#endif
+#ifndef GL_FRAMEBUFFER_COMPLETE
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#endif
+
 namespace retris {
 
 namespace {
@@ -16,96 +48,203 @@ std::string loadFile(const std::string& path) {
     return buffer.str();
 }
 
-// Adapt a RetroArch-style .glsl (vertex+fragment) for SFML's fragment-only pipeline.
-std::string adaptShaderForSFML(const std::string& raw) {
-    // 1. Extract the parameter block (everything before #if defined(VERTEX))
-    size_t vertStart = raw.find("#if defined(VERTEX)");
-    if (vertStart == std::string::npos) return "";
-    std::string params = raw.substr(0, vertStart);
+// OpenGL 2.0+ function pointer types
+typedef GLuint (APIENTRY *PFNGLCREATESHADERPROC)(GLenum type);
+typedef void (APIENTRY *PFNGLSHADERSOURCEPROC)(GLuint shader, GLsizei count, const char* const* string, const GLint* length);
+typedef void (APIENTRY *PFNGLCOMPILESHADERPROC)(GLuint shader);
+typedef void (APIENTRY *PFNGLGETSHADERIVPROC)(GLuint shader, GLenum pname, GLint* params);
+typedef void (APIENTRY *PFNGLGETSHADERINFOLOGPROC)(GLuint shader, GLsizei bufSize, GLsizei* length, char* infoLog);
+typedef void (APIENTRY *PFNGLDELETESHADERPROC)(GLuint shader);
+typedef GLuint (APIENTRY *PFNGLCREATEPROGRAMPROC)(void);
+typedef void (APIENTRY *PFNGLATTACHSHADERPROC)(GLuint program, GLuint shader);
+typedef void (APIENTRY *PFNGLLINKPROGRAMPROC)(GLuint program);
+typedef void (APIENTRY *PFNGLGETPROGRAMIVPROC)(GLuint program, GLenum pname, GLint* params);
+typedef void (APIENTRY *PFNGLGETPROGRAMINFOLOGPROC)(GLuint program, GLsizei bufSize, GLsizei* length, char* infoLog);
+typedef void (APIENTRY *PFNGLDELETEPROGRAMPROC)(GLuint program);
+typedef void (APIENTRY *PFNGLUSEPROGRAMPROC)(GLuint program);
+typedef GLint (APIENTRY *PFNGLGETUNIFORMLOCATIONPROC)(GLuint program, const char* name);
+typedef void (APIENTRY *PFNGLUNIFORM1IPROC)(GLint location, GLint v0);
+typedef void (APIENTRY *PFNGLUNIFORM2FPROC)(GLint location, GLfloat v0, GLfloat v1);
+typedef void (APIENTRY *PFNGLUNIFORM1FPROC)(GLint location, GLfloat v0);
+typedef void (APIENTRY *PFNGLACTIVETEXTUREPROC)(GLenum texture);
+typedef void (APIENTRY *PFNGLGENFRAMEBUFFERSPROC)(GLsizei n, GLuint* framebuffers);
+typedef void (APIENTRY *PFNGLBINDFRAMEBUFFERPROC)(GLenum target, GLuint framebuffer);
+typedef void (APIENTRY *PFNGLFRAMEBUFFERTEXTURE2DPROC)(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level);
+typedef GLenum (APIENTRY *PFNGLCHECKFRAMEBUFFERSTATUSPROC)(GLenum target);
+typedef void (APIENTRY *PFNGLDELETEFRAMEBUFFERSPROC)(GLsizei n, const GLuint* framebuffers);
 
-    // Remove #pragma parameter lines (not valid GLSL)
-    size_t pos = 0;
-    while ((pos = params.find("#pragma parameter", pos)) != std::string::npos) {
-        size_t end = params.find('\n', pos);
-        params.erase(pos, end - pos + 1);
-    }
+// Function pointers
+PFNGLCREATESHADERPROC glCreateShader_ptr = nullptr;
+PFNGLSHADERSOURCEPROC glShaderSource_ptr = nullptr;
+PFNGLCOMPILESHADERPROC glCompileShader_ptr = nullptr;
+PFNGLGETSHADERIVPROC glGetShaderiv_ptr = nullptr;
+PFNGLGETSHADERINFOLOGPROC glGetShaderInfoLog_ptr = nullptr;
+PFNGLDELETESHADERPROC glDeleteShader_ptr = nullptr;
+PFNGLCREATEPROGRAMPROC glCreateProgram_ptr = nullptr;
+PFNGLATTACHSHADERPROC glAttachShader_ptr = nullptr;
+PFNGLLINKPROGRAMPROC glLinkProgram_ptr = nullptr;
+PFNGLGETPROGRAMIVPROC glGetProgramiv_ptr = nullptr;
+PFNGLGETPROGRAMINFOLOGPROC glGetProgramInfoLog_ptr = nullptr;
+PFNGLDELETEPROGRAMPROC glDeleteProgram_ptr = nullptr;
+PFNGLUSEPROGRAMPROC glUseProgram_ptr = nullptr;
+PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation_ptr = nullptr;
+PFNGLUNIFORM1IPROC glUniform1i_ptr = nullptr;
+PFNGLUNIFORM2FPROC glUniform2f_ptr = nullptr;
+PFNGLUNIFORM1FPROC glUniform1f_ptr = nullptr;
+PFNGLACTIVETEXTUREPROC glActiveTexture_ptr = nullptr;
+PFNGLGENFRAMEBUFFERSPROC glGenFramebuffers_ptr = nullptr;
+PFNGLBINDFRAMEBUFFERPROC glBindFramebuffer_ptr = nullptr;
+PFNGLFRAMEBUFFERTEXTURE2DPROC glFramebufferTexture2D_ptr = nullptr;
+PFNGLCHECKFRAMEBUFFERSTATUSPROC glCheckFramebufferStatus_ptr = nullptr;
+PFNGLDELETEFRAMEBUFFERSPROC glDeleteFramebuffers_ptr = nullptr;
 
-    // Flatten #ifdef PARAMETER_UNIFORM / #else / #endif to just the #else branch
-    pos = 0;
-    while ((pos = params.find("#ifdef PARAMETER_UNIFORM", pos)) != std::string::npos) {
-        size_t elsePos = params.find("#else", pos);
-        size_t endifPos = params.find("#endif", pos);
-        if (elsePos != std::string::npos && endifPos != std::string::npos) {
-            params.erase(pos, elsePos - pos + 5);
-            endifPos = params.find("#endif", pos);
-            if (endifPos != std::string::npos) {
-                size_t end = params.find('\n', endifPos);
-                if (end == std::string::npos) end = params.size() - 1;
-                params.erase(endifPos, end - endifPos + 1);
-            }
-        } else {
-            break;
-        }
-    }
+bool loadGLFunctions() {
+    glCreateShader_ptr = (PFNGLCREATESHADERPROC)SDL_GL_GetProcAddress("glCreateShader");
+    glShaderSource_ptr = (PFNGLSHADERSOURCEPROC)SDL_GL_GetProcAddress("glShaderSource");
+    glCompileShader_ptr = (PFNGLCOMPILESHADERPROC)SDL_GL_GetProcAddress("glCompileShader");
+    glGetShaderiv_ptr = (PFNGLGETSHADERIVPROC)SDL_GL_GetProcAddress("glGetShaderiv");
+    glGetShaderInfoLog_ptr = (PFNGLGETSHADERINFOLOGPROC)SDL_GL_GetProcAddress("glGetShaderInfoLog");
+    glDeleteShader_ptr = (PFNGLDELETESHADERPROC)SDL_GL_GetProcAddress("glDeleteShader");
+    glCreateProgram_ptr = (PFNGLCREATEPROGRAMPROC)SDL_GL_GetProcAddress("glCreateProgram");
+    glAttachShader_ptr = (PFNGLATTACHSHADERPROC)SDL_GL_GetProcAddress("glAttachShader");
+    glLinkProgram_ptr = (PFNGLLINKPROGRAMPROC)SDL_GL_GetProcAddress("glLinkProgram");
+    glGetProgramiv_ptr = (PFNGLGETPROGRAMIVPROC)SDL_GL_GetProcAddress("glGetProgramiv");
+    glGetProgramInfoLog_ptr = (PFNGLGETPROGRAMINFOLOGPROC)SDL_GL_GetProcAddress("glGetProgramInfoLog");
+    glDeleteProgram_ptr = (PFNGLDELETEPROGRAMPROC)SDL_GL_GetProcAddress("glDeleteProgram");
+    glUseProgram_ptr = (PFNGLUSEPROGRAMPROC)SDL_GL_GetProcAddress("glUseProgram");
+    glGetUniformLocation_ptr = (PFNGLGETUNIFORMLOCATIONPROC)SDL_GL_GetProcAddress("glGetUniformLocation");
+    glUniform1i_ptr = (PFNGLUNIFORM1IPROC)SDL_GL_GetProcAddress("glUniform1i");
+    glUniform2f_ptr = (PFNGLUNIFORM2FPROC)SDL_GL_GetProcAddress("glUniform2f");
+    glUniform1f_ptr = (PFNGLUNIFORM1FPROC)SDL_GL_GetProcAddress("glUniform1f");
+    glActiveTexture_ptr = (PFNGLACTIVETEXTUREPROC)SDL_GL_GetProcAddress("glActiveTexture");
 
-    // 2. Extract the fragment section: from #elif defined(FRAGMENT) to the final #endif
-    size_t fragStart = raw.find("#elif defined(FRAGMENT)");
-    if (fragStart == std::string::npos) return "";
+    glGenFramebuffers_ptr = (PFNGLGENFRAMEBUFFERSPROC)SDL_GL_GetProcAddress("glGenFramebuffers");
+    glBindFramebuffer_ptr = (PFNGLBINDFRAMEBUFFERPROC)SDL_GL_GetProcAddress("glBindFramebuffer");
+    glFramebufferTexture2D_ptr = (PFNGLFRAMEBUFFERTEXTURE2DPROC)SDL_GL_GetProcAddress("glFramebufferTexture2D");
+    glCheckFramebufferStatus_ptr = (PFNGLCHECKFRAMEBUFFERSTATUSPROC)SDL_GL_GetProcAddress("glCheckFramebufferStatus");
+    glDeleteFramebuffers_ptr = (PFNGLDELETEFRAMEBUFFERSPROC)SDL_GL_GetProcAddress("glDeleteFramebuffers");
 
-    fragStart = raw.find('\n', fragStart);
-    if (fragStart == std::string::npos) return "";
-    fragStart += 1;
+    if (!glGenFramebuffers_ptr) glGenFramebuffers_ptr = (PFNGLGENFRAMEBUFFERSPROC)SDL_GL_GetProcAddress("glGenFramebuffersEXT");
+    if (!glBindFramebuffer_ptr) glBindFramebuffer_ptr = (PFNGLBINDFRAMEBUFFERPROC)SDL_GL_GetProcAddress("glBindFramebufferEXT");
+    if (!glFramebufferTexture2D_ptr) glFramebufferTexture2D_ptr = (PFNGLFRAMEBUFFERTEXTURE2DPROC)SDL_GL_GetProcAddress("glFramebufferTexture2DEXT");
+    if (!glCheckFramebufferStatus_ptr) glCheckFramebufferStatus_ptr = (PFNGLCHECKFRAMEBUFFERSTATUSPROC)SDL_GL_GetProcAddress("glCheckFramebufferStatusEXT");
+    if (!glDeleteFramebuffers_ptr) glDeleteFramebuffers_ptr = (PFNGLDELETEFRAMEBUFFERSPROC)SDL_GL_GetProcAddress("glDeleteFramebuffersEXT");
 
-    // The shader has a simple structure: one top-level #if/#elif/#endif.
-    // The last #endif in the file closes the whole block.
-    size_t fragEnd = raw.rfind("#endif");
-    if (fragEnd == std::string::npos || fragEnd < fragStart) return "";
-
-    std::string frag = raw.substr(fragStart, fragEnd - fragStart);
-
-    // Remove the TEX0 declaration (we'll use SFML's built-in gl_TexCoord[0] instead)
-    pos = frag.find("COMPAT_VARYING vec4 TEX0;");
-    if (pos != std::string::npos) {
-        size_t end = frag.find('\n', pos);
-        frag.erase(pos, end - pos + 1);
-    }
-
-    // Replace TEX0 with gl_TexCoord[0] at usage sites
-    pos = 0;
-    while ((pos = frag.find("TEX0", pos)) != std::string::npos) {
-        frag.replace(pos, 4, "gl_TexCoord[0]");
-        pos += 14;
-    }
-
-    // Replace COMPAT_TEXTURE(source, with texture2D(texture,
-    pos = 0;
-    while ((pos = frag.find("COMPAT_TEXTURE(source,", pos)) != std::string::npos) {
-        frag.replace(pos, 22, "texture2D(texture,");
-        pos += 18;
-    }
-
-    // Replace sampler2D source with sampler2D texture (SFML default name)
-    pos = 0;
-    while ((pos = frag.find("sampler2D source", pos)) != std::string::npos) {
-        frag.replace(pos, 16, "sampler2D texture");
-        pos += 17;
-    }
-
-    // Combine: parameters + fragment code
-    return params + "\n" + frag;
+    return glCreateShader_ptr && glShaderSource_ptr && glCompileShader_ptr &&
+           glGetShaderiv_ptr && glGetShaderInfoLog_ptr && glDeleteShader_ptr &&
+           glCreateProgram_ptr && glAttachShader_ptr && glLinkProgram_ptr &&
+           glGetProgramiv_ptr && glGetProgramInfoLog_ptr && glDeleteProgram_ptr && glUseProgram_ptr &&
+           glGetUniformLocation_ptr && glUniform1i_ptr && glUniform2f_ptr &&
+           glUniform1f_ptr && glActiveTexture_ptr && glGenFramebuffers_ptr &&
+           glBindFramebuffer_ptr && glFramebufferTexture2D_ptr &&
+           glCheckFramebufferStatus_ptr && glDeleteFramebuffers_ptr;
 }
 
 } // anonymous namespace
 
-Renderer::Renderer() : fullscreen_(false), windowedSize_(800, 700), shaderEnabled_(false) {}
+Renderer::Renderer()
+    : window_(nullptr)
+    , glContext_(nullptr)
+    , font_(nullptr)
+    , fullscreen_(false)
+    , windowedWidth_(800)
+    , windowedHeight_(700)
+    , currentWidth_(800)
+    , currentHeight_(700)
+    , shaderEnabled_(false)
+    , shaderProgram_(0)
+    , screenTexture_(0)
+    , framebuffer_(0)
+    , renderTargetReady_(false)
+{}
 
 bool Renderer::initialize() {
-    sf::VideoMode mode = sf::VideoMode::getDesktopMode();
-    window_.create(mode, "Retris", sf::Style::Fullscreen);
-    window_.setVerticalSyncEnabled(true);
-    window_.setKeyRepeatEnabled(false);
+    if (SDL_Init(SDL_INIT_VIDEO) < 0) {
+        std::cerr << "Failed to initialize SDL: " << SDL_GetError() << std::endl;
+        return false;
+    }
 
-    // Try to load the game font first, then fall back to system fonts
+    if (TTF_Init() < 0) {
+        std::cerr << "Failed to initialize SDL_ttf: " << TTF_GetError() << std::endl;
+        SDL_Quit();
+        return false;
+    }
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
+
+    SDL_DisplayMode dm;
+    if (SDL_GetCurrentDisplayMode(0, &dm) != 0) {
+        std::cerr << "Failed to get display mode: " << SDL_GetError() << std::endl;
+        TTF_Quit();
+        SDL_Quit();
+        return false;
+    }
+
+    window_ = SDL_CreateWindow("Retris", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, dm.w, dm.h, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_SHOWN);
+    if (!window_) {
+        std::cerr << "Failed to create window: " << SDL_GetError() << std::endl;
+        TTF_Quit();
+        SDL_Quit();
+        return false;
+    }
+
+    glContext_ = SDL_GL_CreateContext(window_);
+    if (!glContext_) {
+        std::cerr << "Failed to create OpenGL context: " << SDL_GetError() << std::endl;
+        SDL_DestroyWindow(window_);
+        TTF_Quit();
+        SDL_Quit();
+        return false;
+    }
+
+    SDL_GL_MakeCurrent(window_, glContext_);
+
+    if (!loadGLFunctions()) {
+        std::cerr << "Failed to load required OpenGL functions." << std::endl;
+        shutdown();
+        return false;
+    }
+
+    SDL_GL_SetSwapInterval(1); // VSync
+
+    if (!loadFont()) {
+        std::cerr << "Failed to load any system font." << std::endl;
+        shutdown();
+        return false;
+    }
+
+    fullscreen_ = true;
+    windowedWidth_ = 800;
+    windowedHeight_ = 700;
+    currentWidth_ = dm.w;
+    currentHeight_ = dm.h;
+
+    glViewport(0, 0, currentWidth_, currentHeight_);
+    renderTargetReady_ = recreateRenderTarget(currentWidth_, currentHeight_);
+
+    SDL_ShowWindow(window_);
+    SDL_RaiseWindow(window_);
+
+    if (renderTargetReady_ && compileShader()) {
+        shaderEnabled_ = true;
+    } else {
+        std::cerr << "Shader compilation failed; running without CRT effect." << std::endl;
+        shaderEnabled_ = false;
+    }
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    return true;
+}
+
+bool Renderer::loadFont() {
     std::vector<std::string> fontPaths = {
         "src/retris.ttf",
         "../../src/retris.ttf",
@@ -116,43 +255,108 @@ bool Renderer::initialize() {
         "C:/Windows/Fonts/tahoma.ttf"
     };
 
-    bool fontLoaded = false;
     for (const auto& path : fontPaths) {
-        if (font_.loadFromFile(path)) {
-            fontLoaded = true;
-            break;
+        font_ = TTF_OpenFont(path.c_str(), 72);
+        if (font_) {
+            return true;
         }
     }
+    return false;
+}
 
-    if (!fontLoaded) {
-        std::cerr << "Failed to load any system font." << std::endl;
-        return false;
+void Renderer::shutdown() {
+    if (framebuffer_) {
+        glDeleteFramebuffers_ptr(1, &framebuffer_);
+        framebuffer_ = 0;
+    }
+    if (screenTexture_) {
+        glDeleteTextures(1, &screenTexture_);
+        screenTexture_ = 0;
+    }
+    if (shaderProgram_) {
+        glUseProgram_ptr(0);
+        glDeleteProgram_ptr(shaderProgram_);
+        shaderProgram_ = 0;
+    }
+    if (font_) {
+        TTF_CloseFont(font_);
+        font_ = nullptr;
+    }
+    if (glContext_) {
+        SDL_GL_DeleteContext(glContext_);
+        glContext_ = nullptr;
+    }
+    if (window_) {
+        SDL_DestroyWindow(window_);
+        window_ = nullptr;
+    }
+    TTF_Quit();
+    SDL_Quit();
+}
+
+void Renderer::toggleFullscreen() {
+    fullscreen_ = !fullscreen_;
+    if (fullscreen_) {
+        SDL_GetWindowSize(window_, &windowedWidth_, &windowedHeight_);
+        SDL_DisplayMode dm;
+        SDL_GetCurrentDisplayMode(0, &dm);
+        SDL_SetWindowSize(window_, dm.w, dm.h);
+        SDL_SetWindowFullscreen(window_, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    } else {
+        SDL_SetWindowFullscreen(window_, 0);
+        SDL_SetWindowSize(window_, windowedWidth_, windowedHeight_);
+        SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    }
+    int w, h;
+    SDL_GetWindowSize(window_, &w, &h);
+    currentWidth_ = w;
+    currentHeight_ = h;
+    glViewport(0, 0, w, h);
+    renderTargetReady_ = recreateRenderTarget(w, h);
+    if (!renderTargetReady_) {
+        shaderEnabled_ = false;
+    }
+}
+
+void Renderer::setShaderEnabled(bool enabled) {
+    shaderEnabled_ = enabled && shaderProgram_ != 0 && renderTargetReady_;
+}
+
+bool Renderer::recreateRenderTarget(int w, int h) {
+    if (framebuffer_ == 0) {
+        glGenFramebuffers_ptr(1, &framebuffer_);
+    }
+    if (screenTexture_ == 0) {
+        glGenTextures(1, &screenTexture_);
     }
 
-    // Initialize off-screen render target and shader
-    if (!initializeShader()) {
-        std::cerr << "Shader initialization failed; falling back to no shader." << std::endl;
-        shaderEnabled_ = false;
+    glBindTexture(GL_TEXTURE_2D, screenTexture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+    glBindFramebuffer_ptr(GL_FRAMEBUFFER, framebuffer_);
+    glFramebufferTexture2D_ptr(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, screenTexture_, 0);
+    GLenum status = glCheckFramebufferStatus_ptr(GL_FRAMEBUFFER);
+    glBindFramebuffer_ptr(GL_FRAMEBUFFER, 0);
+
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        std::cerr << "Failed to create render target framebuffer: 0x" << std::hex << status << std::dec << std::endl;
+        return false;
     }
 
     return true;
 }
 
-bool Renderer::initializeShader() {
-    sf::Vector2u size = window_.getSize();
-    if (!renderTexture_.create(size.x, size.y)) {
-        std::cerr << "Failed to create render texture." << std::endl;
-        return false;
-    }
-    renderSprite_.setTexture(renderTexture_.getTexture());
-
-    // Load and adapt shader.glsl at runtime
-    // Try multiple relative paths since the working directory may vary
+bool Renderer::compileShader() {
     std::string raw;
     std::vector<std::string> shaderPaths = {
         "src/shader.glsl",
         "../../src/shader.glsl",
-        "../src/shader.glsl"
+        "../src/shader.glsl",
+        "shader.glsl"
     };
     for (const auto& path : shaderPaths) {
         raw = loadFile(path);
@@ -163,137 +367,285 @@ bool Renderer::initializeShader() {
         return false;
     }
 
-    std::string frag = adaptShaderForSFML(raw);
+    if (shaderProgram_) {
+        glUseProgram_ptr(0);
+        glDeleteProgram_ptr(shaderProgram_);
+        shaderProgram_ = 0;
+    }
+
+    std::string frag = buildFragmentShaderSource(raw);
     if (frag.empty()) {
-        std::cerr << "Failed to adapt shader.glsl for SFML." << std::endl;
+        std::cerr << "Failed to prepare shader.glsl for OpenGL." << std::endl;
         return false;
     }
 
-    if (!shader_.loadFromMemory(frag, sf::Shader::Fragment)) {
-        std::cerr << "Failed to compile adapted shader.glsl" << std::endl;
+    const char* vertSource = R"(
+#version 120
+varying vec4 TEX0;
+void main() {
+    gl_Position = gl_Vertex;
+    TEX0 = gl_MultiTexCoord0;
+}
+)";
+
+    GLuint vert = glCreateShader_ptr(GL_VERTEX_SHADER);
+    glShaderSource_ptr(vert, 1, &vertSource, nullptr);
+    glCompileShader_ptr(vert);
+    GLint status = 0;
+    glGetShaderiv_ptr(vert, GL_COMPILE_STATUS, &status);
+    if (status != GL_TRUE) {
+        char log[1024];
+        glGetShaderInfoLog_ptr(vert, sizeof(log), nullptr, log);
+        std::cerr << "Vertex shader compilation failed: " << log << std::endl;
+        glDeleteShader_ptr(vert);
         return false;
     }
 
-    shader_.setUniform("texture", sf::Shader::CurrentTexture);
-    shaderEnabled_ = true;
+    const char* fragSrc = frag.c_str();
+    GLuint fragShader = glCreateShader_ptr(GL_FRAGMENT_SHADER);
+    glShaderSource_ptr(fragShader, 1, &fragSrc, nullptr);
+    glCompileShader_ptr(fragShader);
+    glGetShaderiv_ptr(fragShader, GL_COMPILE_STATUS, &status);
+    if (status != GL_TRUE) {
+        char log[4096];
+        glGetShaderInfoLog_ptr(fragShader, sizeof(log), nullptr, log);
+        std::cerr << "Fragment shader compilation failed: " << log << std::endl;
+        glDeleteShader_ptr(vert);
+        glDeleteShader_ptr(fragShader);
+        return false;
+    }
+
+    shaderProgram_ = glCreateProgram_ptr();
+    glAttachShader_ptr(shaderProgram_, vert);
+    glAttachShader_ptr(shaderProgram_, fragShader);
+    glLinkProgram_ptr(shaderProgram_);
+    glGetProgramiv_ptr(shaderProgram_, GL_LINK_STATUS, &status);
+    if (status != GL_TRUE) {
+        char log[1024];
+        glGetProgramInfoLog_ptr(shaderProgram_, sizeof(log), nullptr, log);
+        std::cerr << "Shader program linking failed: " << log << std::endl;
+        glDeleteShader_ptr(vert);
+        glDeleteShader_ptr(fragShader);
+        glDeleteProgram_ptr(shaderProgram_);
+        shaderProgram_ = 0;
+        return false;
+    }
+
+    glDeleteShader_ptr(vert);
+    glDeleteShader_ptr(fragShader);
     return true;
 }
 
-void Renderer::shutdown() {
-    window_.close();
-}
-
-void Renderer::toggleFullscreen() {
-    fullscreen_ = !fullscreen_;
-    if (fullscreen_) {
-        windowedSize_ = window_.getSize();
-        sf::VideoMode mode = sf::VideoMode::getDesktopMode();
-        window_.create(mode, "Retris", sf::Style::Fullscreen);
-    } else {
-        window_.create(sf::VideoMode(windowedSize_.x, windowedSize_.y), "Retris", sf::Style::Close | sf::Style::Titlebar);
+std::string Renderer::buildFragmentShaderSource(const std::string& raw) {
+    if (raw.find("#elif defined(FRAGMENT)") == std::string::npos) {
+        return "";
     }
-    window_.setVerticalSyncEnabled(true);
-    window_.setKeyRepeatEnabled(false);
 
-    // Recreate render texture to match new window size
-    if (shaderEnabled_) {
-        sf::Vector2u size = window_.getSize();
-        if (!renderTexture_.create(size.x, size.y)) {
-            std::cerr << "Failed to recreate render texture after resize." << std::endl;
-            shaderEnabled_ = false;
-        } else {
-            renderSprite_.setTexture(renderTexture_.getTexture(), true);
+    std::stringstream input(raw);
+    std::stringstream output;
+    output << "#version 120\n";
+    output << "#define FRAGMENT\n";
+
+    std::string line;
+    while (std::getline(input, line)) {
+        size_t first = line.find_first_not_of(" \t\r");
+        if (first != std::string::npos && line.compare(first, 17, "#pragma parameter") == 0) {
+            continue;
         }
+        output << line << '\n';
+    }
+
+    return output.str();
+}
+
+void Renderer::bindRenderTarget() {
+    if (renderTargetReady_) {
+        glBindFramebuffer_ptr(GL_FRAMEBUFFER, framebuffer_);
+    } else {
+        glBindFramebuffer_ptr(GL_FRAMEBUFFER, 0);
+    }
+    glViewport(0, 0, currentWidth_, currentHeight_);
+    glUseProgram_ptr(0);
+    glDisable(GL_TEXTURE_2D);
+}
+
+void Renderer::setupOrtho(int w, int h) {
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, w, h, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+}
+
+void Renderer::drawText(const std::string& text, float x, float y, int size, const Color& color, bool centerX, bool centerY, bool bold) {
+    if (!font_ || text.empty()) return;
+    TTF_SetFontSize(font_, size);
+    TTF_SetFontStyle(font_, bold ? TTF_STYLE_BOLD : TTF_STYLE_NORMAL);
+    SDL_Color textColor{color.r, color.g, color.b, color.a};
+    SDL_Surface* textSurface = TTF_RenderText_Blended(font_, text.c_str(), textColor);
+    if (!textSurface) return;
+
+    SDL_Surface* surface = SDL_ConvertSurfaceFormat(textSurface, SDL_PIXELFORMAT_ABGR8888, 0);
+    SDL_FreeSurface(textSurface);
+    if (!surface) return;
+
+    GLuint texture;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, surface->w, surface->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, surface->pixels);
+
+    int w = surface->w;
+    int h = surface->h;
+    float drawX = centerX ? x - w / 2.0f : x;
+    float drawY = centerY ? y - h / 2.0f : y;
+
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4ub(255, 255, 255, 255);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0, 0); glVertex2f(drawX, drawY);
+    glTexCoord2f(1, 0); glVertex2f(drawX + w, drawY);
+    glTexCoord2f(1, 1); glVertex2f(drawX + w, drawY + h);
+    glTexCoord2f(0, 1); glVertex2f(drawX, drawY + h);
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+
+    glDeleteTextures(1, &texture);
+    SDL_FreeSurface(surface);
+}
+
+void Renderer::measureText(const std::string& text, int size, bool bold, int& outW, int& outH) {
+    if (!font_) { outW = 0; outH = 0; return; }
+    TTF_SetFontSize(font_, size);
+    TTF_SetFontStyle(font_, bold ? TTF_STYLE_BOLD : TTF_STYLE_NORMAL);
+    TTF_SizeText(font_, text.c_str(), &outW, &outH);
+}
+
+void Renderer::drawRect(float x, float y, float w, float h, const Color& color, bool fill) {
+    glDisable(GL_TEXTURE_2D);
+    glColor4ub(color.r, color.g, color.b, color.a);
+    if (fill) {
+        glBegin(GL_QUADS);
+        glVertex2f(x, y);
+        glVertex2f(x + w, y);
+        glVertex2f(x + w, y + h);
+        glVertex2f(x, y + h);
+        glEnd();
+    } else {
+        glBegin(GL_LINE_LOOP);
+        glVertex2f(x, y);
+        glVertex2f(x + w, y);
+        glVertex2f(x + w, y + h);
+        glVertex2f(x, y + h);
+        glEnd();
     }
 }
 
-sf::Vector2f Renderer::calculateLayout(float& blockSize, float& boardOffsetX, float& boardOffsetY) {
-    sf::Vector2u size = window_.getSize();
-    float scale = window_.getView().getSize().x / size.x;
+void Renderer::drawLine(float x1, float y1, float x2, float y2, const Color& color) {
+    glDisable(GL_TEXTURE_2D);
+    glColor4ub(color.r, color.g, color.b, color.a);
+    glBegin(GL_LINES);
+    glVertex2f(x1, y1);
+    glVertex2f(x2, y2);
+    glEnd();
+}
 
-    // Calculate optimal block size to fit everything
+void Renderer::calculateLayout(int windowW, int windowH, float& blockSize, float& boardOffsetX, float& boardOffsetY) {
     float minMargin = 20.0f;
-    float uiWidth = 200.0f; // space for preview, hold, score
+    float uiWidth = 200.0f;
 
-    float availableWidth = size.x - 2 * minMargin - uiWidth;
-    float availableHeight = size.y - 2 * minMargin;
+    float availableWidth = windowW - 2 * minMargin - uiWidth;
+    float availableHeight = windowH - 2 * minMargin;
 
     blockSize = std::min(availableWidth / BOARD_WIDTH, availableHeight / BOARD_HEIGHT);
-    blockSize = std::floor(blockSize); // pixel-perfect rendering
+    blockSize = std::floor(blockSize);
 
     float boardWidth = blockSize * BOARD_WIDTH;
     float boardHeight = blockSize * BOARD_HEIGHT;
 
-    boardOffsetX = (size.x - boardWidth - uiWidth) / 2 + uiWidth / 2;
-    boardOffsetY = (size.y - boardHeight) / 2;
-
-    return sf::Vector2f(size.x, size.y);
+    boardOffsetX = (windowW - boardWidth - uiWidth) / 2 + uiWidth / 2;
+    boardOffsetY = (windowH - boardHeight) / 2;
 }
 
-void Renderer::drawBlock(float x, float y, float size, const sf::Color& color, bool ghost) {
-    sf::RectangleShape block(sf::Vector2f(size - 1, size - 1));
-    block.setPosition(x, y);
+void Renderer::drawBlock(float x, float y, float size, const Color& color, bool ghost) {
+    glDisable(GL_TEXTURE_2D);
     if (ghost) {
-        block.setFillColor(sf::Color(color.r, color.g, color.b, 80));
-        block.setOutlineColor(color);
-        block.setOutlineThickness(1);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+        glColor4ub(color.r, color.g, color.b, 80);
+        glBegin(GL_QUADS);
+        glVertex2f(x, y);
+        glVertex2f(x + size - 1, y);
+        glVertex2f(x + size - 1, y + size - 1);
+        glVertex2f(x, y + size - 1);
+        glEnd();
+
+        glColor4ub(color.r, color.g, color.b, 255);
+        glBegin(GL_LINE_LOOP);
+        glVertex2f(x, y);
+        glVertex2f(x + size - 1, y);
+        glVertex2f(x + size - 1, y + size - 1);
+        glVertex2f(x, y + size - 1);
+        glEnd();
+
+        glDisable(GL_BLEND);
     } else {
-        block.setFillColor(color);
-        // 3D bevel effect
-        sf::RectangleShape highlight(sf::Vector2f(size - 2, 3));
-        highlight.setPosition(x + 1, y + 1);
-        highlight.setFillColor(sf::Color(255, 255, 255, 80));
+        glColor4ub(color.r, color.g, color.b, 255);
+        glBegin(GL_QUADS);
+        glVertex2f(x, y);
+        glVertex2f(x + size - 1, y);
+        glVertex2f(x + size - 1, y + size - 1);
+        glVertex2f(x, y + size - 1);
+        glEnd();
 
-        sf::RectangleShape shadow(sf::Vector2f(size - 2, 3));
-        shadow.setPosition(x + 1, y + size - 4);
-        shadow.setFillColor(sf::Color(0, 0, 0, 80));
+        glColor4ub(255, 255, 255, 80);
+        glBegin(GL_QUADS);
+        glVertex2f(x + 1, y + 1);
+        glVertex2f(x + size - 2, y + 1);
+        glVertex2f(x + size - 2, y + 4);
+        glVertex2f(x + 1, y + 4);
+        glEnd();
 
-        target_->draw(block);
-        target_->draw(highlight);
-        target_->draw(shadow);
-        return;
+        glColor4ub(0, 0, 0, 80);
+        glBegin(GL_QUADS);
+        glVertex2f(x + 1, y + size - 4);
+        glVertex2f(x + size - 2, y + size - 4);
+        glVertex2f(x + size - 2, y + size - 1);
+        glVertex2f(x + 1, y + size - 1);
+        glEnd();
     }
-    target_->draw(block);
 }
 
 void Renderer::drawBoard(const Board& board, float offsetX, float offsetY, float blockSize) {
-    // Background
-    sf::RectangleShape bg(sf::Vector2f(BOARD_WIDTH * blockSize, BOARD_HEIGHT * blockSize));
-    bg.setPosition(offsetX, offsetY);
-    bg.setFillColor(sf::Color(20, 20, 20));
-    bg.setOutlineColor(sf::Color(100, 100, 100));
-    bg.setOutlineThickness(2);
-    target_->draw(bg);
+    drawRect(offsetX, offsetY, BOARD_WIDTH * blockSize, BOARD_HEIGHT * blockSize, Color(20, 20, 20));
+    drawRect(offsetX, offsetY, BOARD_WIDTH * blockSize, BOARD_HEIGHT * blockSize, Color(100, 100, 100), false);
 
-    // Grid lines
-    sf::Color gridColor(50, 50, 50);
+    Color gridColor(50, 50, 50);
     for (int x = 0; x <= BOARD_WIDTH; ++x) {
-        sf::Vertex line[] = {
-            sf::Vertex(sf::Vector2f(offsetX + x * blockSize, offsetY), gridColor),
-            sf::Vertex(sf::Vector2f(offsetX + x * blockSize, offsetY + BOARD_HEIGHT * blockSize), gridColor)
-        };
-        target_->draw(line, 2, sf::Lines);
+        drawLine(offsetX + x * blockSize, offsetY, offsetX + x * blockSize, offsetY + BOARD_HEIGHT * blockSize, gridColor);
     }
     for (int y = 0; y <= BOARD_HEIGHT; ++y) {
-        sf::Vertex line[] = {
-            sf::Vertex(sf::Vector2f(offsetX, offsetY + y * blockSize), gridColor),
-            sf::Vertex(sf::Vector2f(offsetX + BOARD_WIDTH * blockSize, offsetY + y * blockSize), gridColor)
-        };
-        target_->draw(line, 2, sf::Lines);
+        drawLine(offsetX, offsetY + y * blockSize, offsetX + BOARD_WIDTH * blockSize, offsetY + y * blockSize, gridColor);
     }
 
-    // Blocks
     for (int y = 0; y < BOARD_HEIGHT; ++y) {
         for (int x = 0; x < BOARD_WIDTH; ++x) {
-            sf::Color cell = board.getCell(x, y);
-            if (cell != sf::Color::Transparent) {
+            Color cell = board.getCell(x, y);
+            if (cell != Color::Transparent) {
                 drawBlock(offsetX + x * blockSize, offsetY + y * blockSize, blockSize, cell);
             }
         }
     }
 }
 
-void Renderer::drawPiece(const Piece& piece, float offsetX, float offsetY, float blockSize, const sf::Color& color, bool ghost) {
+void Renderer::drawPiece(const Piece& piece, float offsetX, float offsetY, float blockSize, const Color& color, bool ghost) {
     const auto& shape = piece.getShape();
     for (int y = 0; y < 4; ++y) {
         for (int x = 0; x < 4; ++x) {
@@ -315,29 +667,23 @@ void Renderer::drawGhostPiece(const Game& game, float offsetX, float offsetY, fl
     }
 
     int colorIdx = static_cast<int>(ghost.getType());
-    sf::Color color = sf::Color::White;
+    Color color = Color::White;
     if (colorIdx >= 0 && colorIdx < static_cast<int>(game.getSettings().blockColors.size())) {
         color = game.getSettings().blockColors[colorIdx];
     }
     drawPiece(ghost, offsetX, offsetY, blockSize, color, true);
 }
 
-void Renderer::drawPreview(const std::vector<PieceType>& preview, float offsetX, float offsetY, float blockSize, const std::vector<sf::Color>& colors) {
-    float scaleFactor = target_->getSize().y / 1080.0f;
-    sf::Text label;
-    label.setFont(font_);
-    label.setString("NEXT");
-    label.setCharacterSize(static_cast<int>(36 * scaleFactor));
-    label.setFillColor(sf::Color::White);
-    label.setPosition(offsetX, offsetY - 45 * scaleFactor);
-    target_->draw(label);
+void Renderer::drawPreview(const std::vector<PieceType>& preview, float offsetX, float offsetY, float blockSize, const std::vector<Color>& colors) {
+    float scaleFactor = currentHeight_ / 1080.0f;
+    drawText("NEXT", offsetX, offsetY - 45 * scaleFactor, static_cast<int>(36 * scaleFactor), Color::White);
 
     float yOffset = 0;
     for (size_t i = 0; i < preview.size() && i < PREVIEW_COUNT; ++i) {
         Piece p(preview[i]);
         const auto& shape = p.getShape();
         int colorIdx = static_cast<int>(preview[i]);
-        sf::Color color = (colorIdx >= 0 && colorIdx < static_cast<int>(colors.size())) ? colors[colorIdx] : sf::Color::White;
+        Color color = (colorIdx >= 0 && colorIdx < static_cast<int>(colors.size())) ? colors[colorIdx] : Color::White;
 
         for (int y = 0; y < 4; ++y) {
             for (int x = 0; x < 4; ++x) {
@@ -350,21 +696,15 @@ void Renderer::drawPreview(const std::vector<PieceType>& preview, float offsetX,
     }
 }
 
-void Renderer::drawHold(PieceType held, bool hasHeld, float offsetX, float offsetY, float blockSize, const std::vector<sf::Color>& colors) {
-    float scaleFactor = target_->getSize().y / 1080.0f;
-    sf::Text label;
-    label.setFont(font_);
-    label.setString("HOLD");
-    label.setCharacterSize(static_cast<int>(36 * scaleFactor));
-    label.setFillColor(sf::Color::White);
-    label.setPosition(offsetX, offsetY - 45 * scaleFactor);
-    target_->draw(label);
+void Renderer::drawHold(PieceType held, bool hasHeld, float offsetX, float offsetY, float blockSize, const std::vector<Color>& colors) {
+    float scaleFactor = currentHeight_ / 1080.0f;
+    drawText("HOLD", offsetX, offsetY - 45 * scaleFactor, static_cast<int>(36 * scaleFactor), Color::White);
 
     if (hasHeld && held != PieceType::None) {
         Piece p(held);
         const auto& shape = p.getShape();
         int colorIdx = static_cast<int>(held);
-        sf::Color color = (colorIdx >= 0 && colorIdx < static_cast<int>(colors.size())) ? colors[colorIdx] : sf::Color::White;
+        Color color = (colorIdx >= 0 && colorIdx < static_cast<int>(colors.size())) ? colors[colorIdx] : Color::White;
 
         for (int y = 0; y < 4; ++y) {
             for (int x = 0; x < 4; ++x) {
@@ -377,164 +717,151 @@ void Renderer::drawHold(PieceType held, bool hasHeld, float offsetX, float offse
 }
 
 void Renderer::drawUI(const Game& game, float offsetX, float offsetY) {
-    float scaleFactor = target_->getSize().y / 1080.0f;
-    sf::Text text;
-    text.setFont(font_);
-    text.setFillColor(sf::Color::White);
+    float scaleFactor = currentHeight_ / 1080.0f;
 
-    auto drawText = [&](const std::string& str, float x, float y, int size) {
-        text.setString(str);
-        text.setCharacterSize(static_cast<int>(size * scaleFactor));
-        text.setPosition(x, y);
-        target_->draw(text);
-    };
+    drawText("SCORE", offsetX, offsetY, static_cast<int>(30 * scaleFactor), Color::White);
+    drawText(std::to_string(game.getScore()), offsetX, offsetY + 38 * scaleFactor, static_cast<int>(42 * scaleFactor), Color::White);
 
-    drawText("SCORE", offsetX, offsetY, 30);
-    drawText(std::to_string(game.getScore()), offsetX, offsetY + 38, 42);
+    drawText("LEVEL", offsetX, offsetY + 105 * scaleFactor, static_cast<int>(30 * scaleFactor), Color::White);
+    drawText(std::to_string(game.getLevel()), offsetX, offsetY + 143 * scaleFactor, static_cast<int>(42 * scaleFactor), Color::White);
 
-    drawText("LEVEL", offsetX, offsetY + 105, 30);
-    drawText(std::to_string(game.getLevel()), offsetX, offsetY + 143, 42);
-
-    drawText("LINES", offsetX, offsetY + 210, 30);
-    drawText(std::to_string(game.getLinesCleared()), offsetX, offsetY + 248, 42);
-}
-
-void Renderer::presentWithShader() {
-    if (!shaderEnabled_) return;
-
-    renderTexture_.display();
-
-    sf::Vector2u size = window_.getSize();
-    sf::Vector2f sizeF(static_cast<float>(size.x), static_cast<float>(size.y));
-
-    // Set uniforms expected by shader.glsl
-    shader_.setUniform("OutputSize", sizeF);
-    shader_.setUniform("TextureSize", sizeF);
-    shader_.setUniform("InputSize", sizeF);
-
-    window_.clear(sf::Color::Black);
-    window_.draw(renderSprite_, &shader_);
-}
-
-void Renderer::present() {
-    window_.display();
+    drawText("LINES", offsetX, offsetY + 210 * scaleFactor, static_cast<int>(30 * scaleFactor), Color::White);
+    drawText(std::to_string(game.getLinesCleared()), offsetX, offsetY + 248 * scaleFactor, static_cast<int>(42 * scaleFactor), Color::White);
 }
 
 void Renderer::renderMenu(const Menu& menu) {
-    target_ = shaderEnabled_ ? static_cast<sf::RenderTarget*>(&renderTexture_) : static_cast<sf::RenderTarget*>(&window_);
-
-    if (shaderEnabled_) {
-        renderTexture_.clear(sf::Color::Black);
-        menu.render(renderTexture_, font_);
-        renderTexture_.display();
-        presentWithShader();
-    } else {
-        window_.clear(sf::Color::Black);
-        menu.render(window_, font_);
-    }
+    bindRenderTarget();
+    glClearColor(0.1f, 0.1f, 0.15f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    setupOrtho(currentWidth_, currentHeight_);
+    menu.render(this);
 }
 
 void Renderer::renderGame(const Game& game) {
-    target_ = shaderEnabled_ ? static_cast<sf::RenderTarget*>(&renderTexture_) : static_cast<sf::RenderTarget*>(&window_);
-
-    target_->clear(sf::Color::Black);
+    bindRenderTarget();
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    setupOrtho(currentWidth_, currentHeight_);
 
     float blockSize, boardOffsetX, boardOffsetY;
-    calculateLayout(blockSize, boardOffsetX, boardOffsetY);
+    calculateLayout(currentWidth_, currentHeight_, blockSize, boardOffsetX, boardOffsetY);
 
-    // Draw board
     drawBoard(game.getBoard(), boardOffsetX, boardOffsetY, blockSize);
 
-    // Draw ghost piece
     if (game.getState() == GameState::Playing) {
         drawGhostPiece(game, boardOffsetX, boardOffsetY, blockSize);
     }
 
-    // Draw current piece
     int colorIdx = static_cast<int>(game.getCurrentPiece().getType());
-    sf::Color pieceColor = sf::Color::White;
+    Color pieceColor = Color::White;
     if (colorIdx >= 0 && colorIdx < static_cast<int>(game.getSettings().blockColors.size())) {
         pieceColor = game.getSettings().blockColors[colorIdx];
     }
     drawPiece(game.getCurrentPiece(), boardOffsetX, boardOffsetY, blockSize, pieceColor);
 
-    // Draw preview (right side)
     float previewX = boardOffsetX + BOARD_WIDTH * blockSize + 30;
     float previewY = boardOffsetY + 50;
     drawPreview(game.getPreview(), previewX, previewY, blockSize, game.getSettings().blockColors);
 
-    // Draw hold (left side)
     float holdX = boardOffsetX - 150;
     float holdY = boardOffsetY + 50;
     drawHold(game.getHeldPiece(), game.hasHeldPiece(), holdX, holdY, blockSize, game.getSettings().blockColors);
 
-    // Draw UI
     drawUI(game, previewX, boardOffsetY + PREVIEW_COUNT * blockSize * 3.5f + 50);
-
-    if (shaderEnabled_) {
-        presentWithShader();
-    }
 }
 
 void Renderer::renderPause() {
-    float scaleFactor = window_.getSize().y / 1080.0f;
-    sf::RectangleShape overlay(sf::Vector2f(window_.getSize().x, window_.getSize().y));
-    overlay.setFillColor(sf::Color(0, 0, 0, 180));
-    target_->draw(overlay);
+    float scaleFactor = currentHeight_ / 1080.0f;
 
-    sf::Text text;
-    text.setFont(font_);
-    text.setString("PAUSED");
-    text.setCharacterSize(static_cast<int>(96 * scaleFactor));
-    text.setFillColor(sf::Color::Yellow);
-    text.setStyle(sf::Text::Bold);
-    sf::FloatRect bounds = text.getLocalBounds();
-    text.setOrigin(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-    text.setPosition(window_.getSize().x / 2.0f, window_.getSize().y / 2.0f);
-    target_->draw(text);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    drawRect(0, 0, currentWidth_, currentHeight_, Color(0, 0, 0, 180));
 
-    text.setString("Press P to resume");
-    text.setCharacterSize(static_cast<int>(36 * scaleFactor));
-    text.setFillColor(sf::Color::White);
-    text.setStyle(sf::Text::Regular);
-    bounds = text.getLocalBounds();
-    text.setOrigin(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-    text.setPosition(window_.getSize().x / 2.0f, window_.getSize().y / 2.0f + 90 * scaleFactor);
-    target_->draw(text);
+    drawText("PAUSED", currentWidth_ / 2.0f, currentHeight_ / 2.0f, static_cast<int>(96 * scaleFactor), Color::Yellow, true, true, true);
+    drawText("Press P to resume", currentWidth_ / 2.0f, currentHeight_ / 2.0f + 90 * scaleFactor, static_cast<int>(36 * scaleFactor), Color::White, true, true);
+    glDisable(GL_BLEND);
 }
 
 void Renderer::renderGameOver(int score, int level, int lines) {
-    float scaleFactor = window_.getSize().y / 1080.0f;
-    sf::RectangleShape overlay(sf::Vector2f(window_.getSize().x, window_.getSize().y));
-    overlay.setFillColor(sf::Color(0, 0, 0, 200));
-    target_->draw(overlay);
+    float scaleFactor = currentHeight_ / 1080.0f;
 
-    sf::Text text;
-    text.setFont(font_);
-    text.setString("GAME OVER");
-    text.setCharacterSize(static_cast<int>(96 * scaleFactor));
-    text.setFillColor(sf::Color::Red);
-    text.setStyle(sf::Text::Bold);
-    sf::FloatRect bounds = text.getLocalBounds();
-    text.setOrigin(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-    text.setPosition(window_.getSize().x / 2.0f, window_.getSize().y / 2.0f - 120 * scaleFactor);
-    target_->draw(text);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    drawRect(0, 0, currentWidth_, currentHeight_, Color(0, 0, 0, 200));
 
-    auto drawCentered = [&](const std::string& str, float y, int size, const sf::Color& color) {
-        text.setString(str);
-        text.setCharacterSize(static_cast<int>(size * scaleFactor));
-        text.setFillColor(color);
-        text.setStyle(sf::Text::Regular);
-        sf::FloatRect b = text.getLocalBounds();
-        text.setOrigin(b.left + b.width / 2, b.top + b.height / 2);
-        text.setPosition(window_.getSize().x / 2.0f, y);
-        target_->draw(text);
-    };
+    drawText("GAME OVER", currentWidth_ / 2.0f, currentHeight_ / 2.0f - 120 * scaleFactor, static_cast<int>(96 * scaleFactor), Color::Red, true, true, true);
+    drawText("Score: " + std::to_string(score), currentWidth_ / 2.0f, currentHeight_ / 2.0f - 15 * scaleFactor, static_cast<int>(48 * scaleFactor), Color::White, true, true);
+    drawText("Level: " + std::to_string(level), currentWidth_ / 2.0f, currentHeight_ / 2.0f + 45 * scaleFactor, static_cast<int>(42 * scaleFactor), Color::White, true, true);
+    drawText("Lines: " + std::to_string(lines), currentWidth_ / 2.0f, currentHeight_ / 2.0f + 98 * scaleFactor, static_cast<int>(42 * scaleFactor), Color::White, true, true);
+    drawText("Press ENTER for menu", currentWidth_ / 2.0f, currentHeight_ / 2.0f + 180 * scaleFactor, static_cast<int>(36 * scaleFactor), Color::Yellow, true, true);
+    glDisable(GL_BLEND);
+}
 
-    drawCentered("Score: " + std::to_string(score), window_.getSize().y / 2.0f - 15 * scaleFactor, 48, sf::Color::White);
-    drawCentered("Level: " + std::to_string(level), window_.getSize().y / 2.0f + 45 * scaleFactor, 42, sf::Color::White);
-    drawCentered("Lines: " + std::to_string(lines), window_.getSize().y / 2.0f + 98 * scaleFactor, 42, sf::Color::White);
-    drawCentered("Press ENTER for menu", window_.getSize().y / 2.0f + 180 * scaleFactor, 36, sf::Color::Yellow);
+void Renderer::presentWithShader() {
+    glUseProgram_ptr(shaderProgram_);
+
+    glActiveTexture_ptr(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, screenTexture_);
+    glUniform1i_ptr(glGetUniformLocation_ptr(shaderProgram_, "source"), 0);
+
+    glUniform2f_ptr(glGetUniformLocation_ptr(shaderProgram_, "OutputSize"), static_cast<float>(currentWidth_), static_cast<float>(currentHeight_));
+    glUniform2f_ptr(glGetUniformLocation_ptr(shaderProgram_, "TextureSize"), static_cast<float>(currentWidth_), static_cast<float>(currentHeight_));
+    glUniform2f_ptr(glGetUniformLocation_ptr(shaderProgram_, "InputSize"), static_cast<float>(currentWidth_), static_cast<float>(currentHeight_));
+
+    presentTexture();
+
+    glUseProgram_ptr(0);
+}
+
+void Renderer::presentTexture() {
+    glActiveTexture_ptr(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, screenTexture_);
+
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    glDisable(GL_DEPTH_TEST);
+    GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
+    glDisable(GL_BLEND);
+    glEnable(GL_TEXTURE_2D);
+    glColor4ub(255, 255, 255, 255);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0.0f, 0.0f); glVertex2f(-1.0f, -1.0f);
+    glTexCoord2f(1.0f, 0.0f); glVertex2f(1.0f, -1.0f);
+    glTexCoord2f(1.0f, 1.0f); glVertex2f(1.0f, 1.0f);
+    glTexCoord2f(0.0f, 1.0f); glVertex2f(-1.0f, 1.0f);
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+    if (blendWasEnabled) {
+        glEnable(GL_BLEND);
+    }
+
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+}
+
+void Renderer::present() {
+    if (renderTargetReady_) {
+        glBindFramebuffer_ptr(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, currentWidth_, currentHeight_);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        if (shaderEnabled_ && shaderProgram_ != 0) {
+            presentWithShader();
+        } else {
+            glUseProgram_ptr(0);
+            presentTexture();
+        }
+    }
+    SDL_GL_MakeCurrent(window_, glContext_);
+    SDL_GL_SwapWindow(window_);
 }
 
 } // namespace retris
