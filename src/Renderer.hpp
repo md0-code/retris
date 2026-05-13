@@ -6,7 +6,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#ifndef RETRIS_SOFTWARE_RENDERER
 #include <GL/gl.h>
+#endif
 
 namespace retris {
 
@@ -38,7 +40,11 @@ public:
 
 private:
     SDL_Window* window_;
+#ifdef RETRIS_SOFTWARE_RENDERER
+    SDL_Renderer* renderer_;
+#else
     SDL_GLContext glContext_;
+#endif
     TTF_Font* font_;
     bool fullscreen_;
     int windowedWidth_;
@@ -46,13 +52,22 @@ private:
     int currentWidth_;
     int currentHeight_;
 
+#ifdef RETRIS_MIYOO_ALLIUM
+    int fbDevice_;
+#endif
+
+#ifndef RETRIS_SOFTWARE_RENDERER
     bool shaderEnabled_;
     GLuint shaderProgram_;
     GLuint screenTexture_;
     GLuint framebuffer_;
     bool renderTargetReady_;
+#else
+    bool shaderEnabled_;
+#endif
 
     bool loadFont();
+#ifndef RETRIS_SOFTWARE_RENDERER
     bool compileShader();
     std::string buildFragmentShaderSource(const std::string& raw);
     bool recreateRenderTarget(int w, int h);
@@ -61,6 +76,7 @@ private:
     void presentTexture();
 
     void setupOrtho(int w, int h);
+#endif
     void drawBlock(float x, float y, float size, const Color& color, bool ghost = false);
     void drawBoard(const Board& board, float offsetX, float offsetY, float blockSize);
     void drawPiece(const Piece& piece, float offsetX, float offsetY, float blockSize, const Color& color, bool ghost = false);
@@ -70,6 +86,10 @@ private:
     void drawUI(const Game& game, float offsetX, float offsetY);
 
     void calculateLayout(int windowW, int windowH, float& blockSize, float& boardOffsetX, float& boardOffsetY);
+
+#ifdef RETRIS_MIYOO_ALLIUM
+    void blitToFramebuffer();
+#endif
 };
 
 } // namespace retris

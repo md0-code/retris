@@ -38,6 +38,14 @@ void Game::start(const GameSettings& settings) {
     state_ = GameState::Playing;
 }
 
+void Game::applySettings(const GameSettings& settings) {
+    int currentStartLevel = settings_.startLevel;
+    int currentTrashLines = settings_.trashLines;
+    settings_ = settings;
+    settings_.startLevel = currentStartLevel;
+    settings_.trashLines = currentTrashLines;
+}
+
 void Game::update(float deltaTime) {
     if (state_ != GameState::Playing) return;
 

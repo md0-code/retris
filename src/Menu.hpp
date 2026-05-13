@@ -32,6 +32,8 @@ public:
     void handleInput(SDL_Keycode key);
     void update(float deltaTime);
     void render(Renderer* renderer) const;
+    void showOptions();
+    MenuState getState() const { return state_; }
 
     bool shouldStartGame() const { return startGame_; }
     bool shouldQuit() const { return quitRequested_; }

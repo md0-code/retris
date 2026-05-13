@@ -246,9 +246,12 @@ bool Renderer::initialize() {
 
 bool Renderer::loadFont() {
     std::vector<std::string> fontPaths = {
+        "retris.ttf",
         "src/retris.ttf",
         "../../src/retris.ttf",
         "../src/retris.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
         "C:/Windows/Fonts/arial.ttf",
         "C:/Windows/Fonts/segoeui.ttf",
         "C:/Windows/Fonts/calibri.ttf",

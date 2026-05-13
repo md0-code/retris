@@ -1,5 +1,7 @@
 # Build directory
 build/
+build-linux/
+build-miyoo-allium/
 
 # Distribution / assets
 dist/

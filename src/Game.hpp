@@ -2,6 +2,7 @@
 #include "Board.hpp"
 #include "Piece.hpp"
 #include "Utils.hpp"
+#include <memory>
 #include <queue>
 #include <random>
 
@@ -12,6 +13,7 @@ public:
     Game();
 
     void start(const GameSettings& settings);
+    void applySettings(const GameSettings& settings);
     void update(float deltaTime);
     void movePiece(int dx, int dy);
     void rotatePiece(bool clockwise);

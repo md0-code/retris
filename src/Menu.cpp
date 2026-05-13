@@ -37,6 +37,9 @@ Menu::Menu()
 {
     settings_.blockColors = getDefaultColors();
     loadConfig();
+#ifdef RETRIS_MIYOO_ALLIUM
+    settings_.shaderEnabled = false;
+#endif
     buildMainMenu();
 }
 
@@ -68,7 +71,9 @@ void Menu::loadConfig() {
         } else if (key == "repeat_interval") {
             settings_.repeatInterval = std::stof(value);
         } else if (key == "shader_enabled") {
+    #ifndef RETRIS_MIYOO_ALLIUM
             settings_.shaderEnabled = (toLower(value) == "true" || value == "1");
+    #endif
         } else if (key == "color_preset") {
             colorPresetIndex_ = std::stoi(value);
             auto presets = getColorPresets();
@@ -99,6 +104,10 @@ void Menu::setState(MenuState state) {
         case MenuState::Main: buildMainMenu(); break;
         case MenuState::Settings: buildSettingsMenu(); break;
     }
+}
+
+void Menu::showOptions() {
+    setState(MenuState::Settings);
 }
 
 std::string Menu::getPresetShortName(int index) const {
@@ -200,6 +209,7 @@ void Menu::buildSettingsMenu() {
         },
         getPresetShortName(colorPresetIndex_)
     });
+#ifndef RETRIS_MIYOO_ALLIUM
     items_.push_back({"RETRO CRT EFFECT", nullptr, true, Color::White,
         [this]() {
             settings_.shaderEnabled = !settings_.shaderEnabled;
@@ -215,7 +225,8 @@ void Menu::buildSettingsMenu() {
         },
         settings_.shaderEnabled ? "ON" : "OFF"
     });
-    items_.push_back({"RETURN TO MAIN MENU", [this]() { setState(MenuState::Main); }, true, Color::Green});
+#endif
+    items_.push_back({"RETURN", [this]() { setState(MenuState::Main); }, true, Color::Green});
 }
 
 void Menu::handleInput(SDL_Keycode key) {
@@ -234,6 +245,9 @@ void Menu::handleInput(SDL_Keycode key) {
     }
 
     switch (key) {
+        case SDLK_TAB:
+            showOptions();
+            break;
         case SDLK_UP:
             do {
                 selectedIndex_ = (selectedIndex_ - 1 + static_cast<int>(items_.size())) % items_.size();
@@ -245,6 +259,7 @@ void Menu::handleInput(SDL_Keycode key) {
             } while (!items_[selectedIndex_].selectable);
             break;
         case SDLK_RETURN:
+        case SDLK_SPACE:
             if (selectedIndex_ >= 0 && selectedIndex_ < static_cast<int>(items_.size())) {
                 if (items_[selectedIndex_].action) {
                     items_[selectedIndex_].action();
@@ -252,6 +267,7 @@ void Menu::handleInput(SDL_Keycode key) {
             }
             break;
         case SDLK_ESCAPE:
+        case SDLK_b:
             if (state_ == MenuState::Settings) setState(MenuState::Main);
             else if (state_ == MenuState::Main) quitRequested_ = true;
             break;
