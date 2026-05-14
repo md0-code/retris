@@ -28,4 +28,7 @@ Makefile
 
 # OS
 .DS_Store
+
+# Runtime config
+retris.yaml
 Thumbs.db
