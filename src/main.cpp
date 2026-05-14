@@ -349,14 +349,17 @@ extern "C" int main(int argc, char* argv[]) {
                     } else if (currentState == GameState::Paused) {
                         currentState = GameState::Menu;
                     } else if (currentState == GameState::GameOver) {
-                        currentState = GameState::Menu;
+                        running = false;
                     } else if (currentState == GameState::Menu) {
                         // Let menu handle escape
                         menuInput(event.key.keysym.sym);
                     }
                 } else if (currentState == GameState::Menu || currentState == GameState::GameOver) {
-                    if (currentState == GameState::GameOver && event.key.keysym.sym == SDLK_RETURN) {
-                        currentState = GameState::Menu;
+                    if (currentState == GameState::GameOver) {
+                        if (event.key.keysym.sym == SDLK_RETURN || event.key.keysym.sym == SDLK_b) {
+                            currentState = GameState::Menu;
+                        }
+                        // Ignore all other keys on game over screen
                     } else {
                         menuInput(event.key.keysym.sym);
                     }

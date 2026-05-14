@@ -82,6 +82,7 @@ void Game::hardDrop() {
         score_ += 2;
     }
     lockPieceAndSpawn();
+    dropTimer_ = 0;
 }
 
 void Game::holdPiece() {
@@ -170,6 +171,7 @@ void Game::lockPieceAndSpawn() {
     } else {
         spawnPiece();
     }
+    dropTimer_ = 0;
 }
 
 } // namespace retris

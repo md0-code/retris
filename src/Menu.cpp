@@ -267,9 +267,12 @@ void Menu::handleInput(SDL_Keycode key) {
             }
             break;
         case SDLK_ESCAPE:
-        case SDLK_b:
             if (state_ == MenuState::Settings) setState(MenuState::Main);
             else if (state_ == MenuState::Main) quitRequested_ = true;
+            break;
+        case SDLK_b:
+            if (state_ == MenuState::Settings) setState(MenuState::Main);
+            // B does nothing on main menu (does not quit)
             break;
         default:
             break;

@@ -131,7 +131,7 @@ endif()
 # Copy shader asset next to the executable so it can be found at runtime
 add_custom_command(TARGET retris POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/src/shader.glsl
+        ${CMAKE_SOURCE_DIR}/src/retris.glsl
         $<TARGET_FILE_DIR:retris>
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/src/retris.ttf
@@ -149,7 +149,6 @@ if(RETRIS_MIYOO_ALLIUM)
         COMMAND ${CMAKE_COMMAND} -E rm -rf "${RETRIS_ALLIUM_PACKAGE_DIR}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${RETRIS_ALLIUM_PACKAGE_DIR}"
         COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:retris>" "${RETRIS_ALLIUM_PACKAGE_DIR}/retris"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/shader.glsl" "${RETRIS_ALLIUM_PACKAGE_DIR}/shader.glsl"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/retris.ttf" "${RETRIS_ALLIUM_PACKAGE_DIR}/retris.ttf"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RETRIS_ALLIUM_LAUNCH_SH}" "${RETRIS_ALLIUM_PACKAGE_DIR}/launch.sh"
         COMMAND /bin/chmod +x "${RETRIS_ALLIUM_PACKAGE_DIR}/retris" "${RETRIS_ALLIUM_PACKAGE_DIR}/launch.sh"

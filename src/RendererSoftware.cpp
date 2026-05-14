@@ -411,7 +411,7 @@ void Renderer::drawUI(const Game& game, float offsetX, float offsetY) {
 
 void Renderer::renderMenu(const Menu& menu) {
     SDL_GetWindowSize(window_, &currentWidth_, &currentHeight_);
-    setDrawColor(renderer_, Color(26, 26, 38));
+    setDrawColor(renderer_, Color::Black);
     SDL_RenderClear(renderer_);
     menu.render(this);
 }

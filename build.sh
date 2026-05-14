@@ -34,7 +34,7 @@ if [[ ! -f "${SOURCE_EXE}" ]]; then
 fi
 
 cp -f "${SOURCE_EXE}" "${DIST_DIR}/${EXECUTABLE_NAME}"
-cp -f "src/shader.glsl" "${DIST_DIR}/shader.glsl"
+cp -f "src/retris.glsl" "${DIST_DIR}/retris.glsl"
 cp -f "src/retris.ttf" "${DIST_DIR}/retris.ttf"
 chmod +x "${DIST_DIR}/${EXECUTABLE_NAME}"
 

@@ -356,17 +356,17 @@ bool Renderer::recreateRenderTarget(int w, int h) {
 bool Renderer::compileShader() {
     std::string raw;
     std::vector<std::string> shaderPaths = {
-        "src/shader.glsl",
-        "../../src/shader.glsl",
-        "../src/shader.glsl",
-        "shader.glsl"
+        "src/retris.glsl",
+        "../../src/retris.glsl",
+        "../src/retris.glsl",
+        "retris.glsl"
     };
     for (const auto& path : shaderPaths) {
         raw = loadFile(path);
         if (!raw.empty()) break;
     }
     if (raw.empty()) {
-        std::cerr << "Failed to load shader.glsl from any known path." << std::endl;
+        std::cerr << "Failed to load retris.glsl from any known path." << std::endl;
         return false;
     }
 
@@ -378,7 +378,7 @@ bool Renderer::compileShader() {
 
     std::string frag = buildFragmentShaderSource(raw);
     if (frag.empty()) {
-        std::cerr << "Failed to prepare shader.glsl for OpenGL." << std::endl;
+        std::cerr << "Failed to prepare retris.glsl for OpenGL." << std::endl;
         return false;
     }
 
@@ -734,7 +734,7 @@ void Renderer::drawUI(const Game& game, float offsetX, float offsetY) {
 
 void Renderer::renderMenu(const Menu& menu) {
     bindRenderTarget();
-    glClearColor(0.1f, 0.1f, 0.15f, 1);
+    glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     setupOrtho(currentWidth_, currentHeight_);
     menu.render(this);
