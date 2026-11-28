@@ -99,11 +99,13 @@ if [[ ! -d "${PACKAGE_SOURCE}" ]]; then
 fi
 
 mkdir -p "${PACKAGE_DEST_ROOT}"
-rm -rf "${PACKAGE_DEST}"
-cp -a "${PACKAGE_SOURCE}" "${PACKAGE_DEST}"
+mkdir -p "${PACKAGE_DEST}"
+cp -a "${PACKAGE_SOURCE}/." "${PACKAGE_DEST}/"
 
 echo
 echo "========================================"
 echo " Build succeeded!"
 echo " Output: ${PACKAGE_DEST}"
 echo "========================================"
+
+bash tools/package.sh "${DIST_DIR}" linux-armv7 miyoo-allium/Retris.pak/launch.sh miyoo-allium/Retris.pak/retris miyoo-allium/Retris.pak/retris.ttf

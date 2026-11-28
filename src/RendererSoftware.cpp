@@ -17,6 +17,14 @@ namespace retris {
 
 namespace {
 
+std::string assetPath(const char* filename) {
+    char* base = SDL_GetBasePath();
+    std::string path = base ? base : "";
+    SDL_free(base);
+    return path + filename;
+}
+
+
 SDL_Rect makeRect(float x, float y, float w, float h) {
     return SDL_Rect{
         static_cast<int>(std::round(x)),
@@ -153,6 +161,7 @@ bool Renderer::initialize() {
 
 bool Renderer::loadFont() {
     std::vector<std::string> fontPaths = {
+        assetPath("retris.ttf"),
         "retris.ttf",
         "src/retris.ttf",
         "../../src/retris.ttf",
@@ -198,12 +207,10 @@ void Renderer::shutdown() {
 }
 
 void Renderer::toggleFullscreen() {
+    if (!fullscreen_) SDL_GetWindowSize(window_, &windowedWidth_, &windowedHeight_);
+    if (SDL_SetWindowFullscreen(window_, fullscreen_ ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0) return;
     fullscreen_ = !fullscreen_;
-    if (fullscreen_) {
-        SDL_GetWindowSize(window_, &windowedWidth_, &windowedHeight_);
-        SDL_SetWindowFullscreen(window_, SDL_WINDOW_FULLSCREEN_DESKTOP);
-    } else {
-        SDL_SetWindowFullscreen(window_, 0);
+    if (!fullscreen_) {
         SDL_SetWindowSize(window_, windowedWidth_, windowedHeight_);
         SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
@@ -478,90 +485,67 @@ void Renderer::present() {
 void Renderer::blitToFramebuffer() {
     if (fbDevice_ < 0 || !renderer_) return;
 
-    struct fb_var_screeninfo vinfo;
-    if (ioctl(fbDevice_, FBIOGET_VSCREENINFO, &vinfo) < 0) {
-        return;
-    }
+    fb_var_screeninfo vinfo{};
+    fb_fix_screeninfo finfo{};
+    if (ioctl(fbDevice_, FBIOGET_VSCREENINFO, &vinfo) < 0 ||
+        ioctl(fbDevice_, FBIOGET_FSCREENINFO, &finfo) < 0 ||
+        (vinfo.bits_per_pixel != 16 && vinfo.bits_per_pixel != 32)) return;
 
-    // Read pixels in BGRA order (common Linux framebuffer format)
-    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, currentWidth_, currentHeight_, 32, SDL_PIXELFORMAT_BGRA32);
-    if (!surface) {
-        logError("Failed to create surface for FB blit");
-        return;
-    }
+    const auto mask = [](fb_bitfield field) -> Uint32 {
+        if (!field.length || field.length > 32 || field.offset > 32 - field.length) return 0;
+        return static_cast<Uint32>(((Uint64{1} << field.length) - 1) << field.offset);
+    };
+    const Uint32 format = SDL_MasksToPixelFormatEnum(vinfo.bits_per_pixel, mask(vinfo.red),
+                                                     mask(vinfo.green), mask(vinfo.blue), mask(vinfo.transp));
+    if (format == SDL_PIXELFORMAT_UNKNOWN) return;
+    const int bytesPerPixel = vinfo.bits_per_pixel / 8;
+    const int fbW = static_cast<int>(vinfo.xres);
+    const int fbH = static_cast<int>(vinfo.yres);
+    const auto rowBytes = static_cast<size_t>(fbW) * bytesPerPixel;
+    const auto xOffset = static_cast<off_t>(vinfo.xoffset) * bytesPerPixel;
+    if (fbW <= 0 || fbH <= 0 || xOffset + rowBytes > finfo.line_length) return;
 
-    if (SDL_RenderReadPixels(renderer_, nullptr, SDL_PIXELFORMAT_BGRA32, surface->pixels, surface->pitch) != 0) {
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, currentWidth_, currentHeight_,
+                                                          vinfo.bits_per_pixel, format);
+    if (!surface) return;
+    if (SDL_RenderReadPixels(renderer_, nullptr, format, surface->pixels, surface->pitch) != 0) {
         logError(std::string("SDL_RenderReadPixels failed: ") + SDL_GetError());
         SDL_FreeSurface(surface);
         return;
     }
 
-    int fbW = static_cast<int>(vinfo.xres);
-    int fbH = static_cast<int>(vinfo.yres);
+    const float scale = std::min(static_cast<float>(fbW) / surface->w,
+                                 static_cast<float>(fbH) / surface->h);
+    const int dstW = std::min(fbW, static_cast<int>(surface->w * scale));
+    const int dstH = std::min(fbH, static_cast<int>(surface->h * scale));
+    const int left = (fbW - dstW) / 2;
+    const int top = (fbH - dstH) / 2;
 
-    // Scale to fit framebuffer while preserving aspect ratio
-    float scaleX = static_cast<float>(fbW) / currentWidth_;
-    float scaleY = static_cast<float>(fbH) / currentHeight_;
-    float scale = std::min(scaleX, scaleY);
-
-    int dstW = static_cast<int>(currentWidth_ * scale);
-    int dstH = static_cast<int>(currentHeight_ * scale);
-    int offsetX = (fbW - dstW) / 2;
-    int offsetY = (fbH - dstH) / 2;
-
-    uint8_t* src = static_cast<uint8_t*>(surface->pixels);
-
-    if (vinfo.bits_per_pixel == 16) {
-        std::vector<uint16_t> lineBuf(fbW);
-        for (int dstY = 0; dstY < fbH; ++dstY) {
-            // Clear line
-            std::fill(lineBuf.begin(), lineBuf.end(), 0);
-
-            int srcY = static_cast<int>((fbH - 1 - dstY - offsetY) / scale); // flip Y
-            if (srcY >= 0 && srcY < currentHeight_ && dstY >= offsetY && dstY < offsetY + dstH) {
-                for (int dstX = 0; dstX < dstW; ++dstX) {
-                    int srcX = currentWidth_ - 1 - static_cast<int>(dstX / scale);
-                    if (srcX >= 0 && srcX < currentWidth_) {
-                        int srcIdx = srcY * surface->pitch + srcX * 4;
-                        uint8_t b = src[srcIdx];
-                        uint8_t g = src[srcIdx + 1];
-                        uint8_t r = src[srcIdx + 2];
-                        lineBuf[offsetX + dstX] = static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
-                    }
-                }
+    // Allium's framebuffer is mounted upside down relative to the SDL output.
+    std::vector<Uint8> row(rowBytes, 0);
+    for (int y = 0; y < fbH; ++y) {
+        if (y >= top && y < top + dstH) {
+            const int srcY = surface->h - 1 - (y - top) * surface->h / dstH;
+            const auto* src = static_cast<const Uint8*>(surface->pixels) + srcY * surface->pitch;
+            for (int x = 0; x < dstW; ++x) {
+                const int srcX = surface->w - 1 - x * surface->w / dstW;
+                std::memcpy(row.data() + (left + x) * bytesPerPixel, src + srcX * bytesPerPixel, bytesPerPixel);
             }
-            lseek(fbDevice_, dstY * fbW * 2, SEEK_SET);
-            write(fbDevice_, lineBuf.data(), fbW * 2);
+        } else if (y == top + dstH) {
+            std::fill(row.begin(), row.end(), 0);
         }
-    } else if (vinfo.bits_per_pixel == 32) {
-        std::vector<uint32_t> lineBuf(fbW);
-        for (int dstY = 0; dstY < fbH; ++dstY) {
-            std::fill(lineBuf.begin(), lineBuf.end(), 0);
-
-            int srcY = static_cast<int>((fbH - 1 - dstY - offsetY) / scale); // flip Y
-            if (srcY >= 0 && srcY < currentHeight_ && dstY >= offsetY && dstY < offsetY + dstH) {
-                for (int dstX = 0; dstX < dstW; ++dstX) {
-                    int srcX = currentWidth_ - 1 - static_cast<int>(dstX / scale);
-                    if (srcX >= 0 && srcX < currentWidth_) {
-                        int srcIdx = srcY * surface->pitch + srcX * 4;
-                        uint8_t b = src[srcIdx];
-                        uint8_t g = src[srcIdx + 1];
-                        uint8_t r = src[srcIdx + 2];
-                        uint8_t a = src[srcIdx + 3];
-                        uint32_t pixel = 0;
-                        pixel |= (static_cast<uint32_t>(r) >> (8 - vinfo.red.length)) << vinfo.red.offset;
-                        pixel |= (static_cast<uint32_t>(g) >> (8 - vinfo.green.length)) << vinfo.green.offset;
-                        pixel |= (static_cast<uint32_t>(b) >> (8 - vinfo.blue.length)) << vinfo.blue.offset;
-                        pixel |= (static_cast<uint32_t>(a) >> (8 - vinfo.transp.length)) << vinfo.transp.offset;
-                        lineBuf[offsetX + dstX] = pixel;
-                    }
-                }
+        const off_t offset = (static_cast<off_t>(vinfo.yoffset) + y) * finfo.line_length + xOffset;
+        size_t written = 0;
+        while (written < rowBytes) {
+            ssize_t count = pwrite(fbDevice_, row.data() + written, rowBytes - written, offset + written);
+            if (count < 0 && errno == EINTR) continue;
+            if (count <= 0) {
+                SDL_FreeSurface(surface);
+                return;
             }
-            lseek(fbDevice_, dstY * fbW * 4, SEEK_SET);
-            write(fbDevice_, lineBuf.data(), fbW * 4);
+            written += static_cast<size_t>(count);
         }
     }
-
     SDL_FreeSurface(surface);
 }
 #endif

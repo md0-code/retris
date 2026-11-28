@@ -43,3 +43,5 @@ echo "========================================"
 echo " Build succeeded!"
 echo " Output: ${DIST_DIR}/${EXECUTABLE_NAME}"
 echo "========================================"
+
+bash tools/package.sh "${DIST_DIR}" linux-x64 retris retris.ttf retris.glsl

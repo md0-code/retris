@@ -34,8 +34,8 @@ void Game::start(const GameSettings& settings) {
         preview_.push_back(getRandomPiece());
     }
 
-    spawnPiece();
     state_ = GameState::Playing;
+    spawnPiece();
 }
 
 void Game::applySettings(const GameSettings& settings) {
@@ -50,12 +50,13 @@ void Game::update(float deltaTime) {
     if (state_ != GameState::Playing) return;
 
     dropTimer_ += deltaTime;
-    if (dropTimer_ >= dropInterval_) {
-        dropTimer_ = 0;
+    while (dropTimer_ >= dropInterval_) {
+        dropTimer_ -= dropInterval_;
         if (board_.isValidMove(*currentPiece_, 0, 1)) {
             currentPiece_->move(0, 1);
         } else {
             lockPieceAndSpawn();
+            break;
         }
     }
 }
@@ -82,7 +83,6 @@ void Game::hardDrop() {
         score_ += 2;
     }
     lockPieceAndSpawn();
-    dropTimer_ = 0;
 }
 
 void Game::holdPiece() {
@@ -90,7 +90,7 @@ void Game::holdPiece() {
 
     PieceType current = currentPiece_->getType();
     if (hasHeldPiece_) {
-        currentPiece_ = std::make_unique<Piece>(heldPiece_);
+        activatePiece(heldPiece_);
     } else {
         spawnPiece();
     }
@@ -108,23 +108,18 @@ void Game::resume() {
 }
 
 void Game::spawnPiece() {
-    if (!preview_.empty()) {
-        currentPiece_ = std::make_unique<Piece>(preview_.front());
-        preview_.erase(preview_.begin());
-        preview_.push_back(getRandomPiece());
-    } else {
-        currentPiece_ = std::make_unique<Piece>(getRandomPiece());
-    }
+    PieceType type = preview_.front();
+    preview_.erase(preview_.begin());
+    preview_.push_back(getRandomPiece());
     canHold_ = true;
-
-    if (!board_.isValidMove(*currentPiece_, 0, 0)) {
-        state_ = GameState::GameOver;
-    }
+    activatePiece(type);
 }
 
-void Game::updatePreview() {
-    while (preview_.size() < static_cast<size_t>(PREVIEW_COUNT)) {
-        preview_.push_back(getRandomPiece());
+void Game::activatePiece(PieceType type) {
+    currentPiece_ = std::make_unique<Piece>(type);
+    dropTimer_ = 0;
+    if (!board_.isValidMove(*currentPiece_, 0, 0)) {
+        state_ = GameState::GameOver;
     }
 }
 
@@ -171,7 +166,6 @@ void Game::lockPieceAndSpawn() {
     } else {
         spawnPiece();
     }
-    dropTimer_ = 0;
 }
 
 } // namespace retris

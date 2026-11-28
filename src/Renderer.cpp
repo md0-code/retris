@@ -40,6 +40,14 @@ namespace retris {
 
 namespace {
 
+std::string assetPath(const char* filename) {
+    char* base = SDL_GetBasePath();
+    std::string path = base ? base : "";
+    SDL_free(base);
+    return path + filename;
+}
+
+
 std::string loadFile(const std::string& path) {
     std::ifstream file(path);
     if (!file) return "";
@@ -246,6 +254,7 @@ bool Renderer::initialize() {
 
 bool Renderer::loadFont() {
     std::vector<std::string> fontPaths = {
+        assetPath("retris.ttf"),
         "retris.ttf",
         "src/retris.ttf",
         "../../src/retris.ttf",
@@ -298,15 +307,10 @@ void Renderer::shutdown() {
 }
 
 void Renderer::toggleFullscreen() {
+    if (!fullscreen_) SDL_GetWindowSize(window_, &windowedWidth_, &windowedHeight_);
+    if (SDL_SetWindowFullscreen(window_, fullscreen_ ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0) return;
     fullscreen_ = !fullscreen_;
-    if (fullscreen_) {
-        SDL_GetWindowSize(window_, &windowedWidth_, &windowedHeight_);
-        SDL_DisplayMode dm;
-        SDL_GetCurrentDisplayMode(0, &dm);
-        SDL_SetWindowSize(window_, dm.w, dm.h);
-        SDL_SetWindowFullscreen(window_, SDL_WINDOW_FULLSCREEN_DESKTOP);
-    } else {
-        SDL_SetWindowFullscreen(window_, 0);
+    if (!fullscreen_) {
         SDL_SetWindowSize(window_, windowedWidth_, windowedHeight_);
         SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
@@ -356,6 +360,7 @@ bool Renderer::recreateRenderTarget(int w, int h) {
 bool Renderer::compileShader() {
     std::string raw;
     std::vector<std::string> shaderPaths = {
+        assetPath("retris.glsl"),
         "src/retris.glsl",
         "../../src/retris.glsl",
         "../src/retris.glsl",
@@ -598,8 +603,8 @@ void Renderer::drawBlock(float x, float y, float size, const Color& color, bool 
         glVertex2f(x, y + size - 1);
         glEnd();
 
-        glDisable(GL_BLEND);
     } else {
+        glEnable(GL_BLEND);
         glColor4ub(color.r, color.g, color.b, 255);
         glBegin(GL_QUADS);
         glVertex2f(x, y);

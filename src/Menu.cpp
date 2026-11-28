@@ -3,6 +3,7 @@
 #include <cmath>
 #include <fstream>
 #include <sstream>
+#include <locale>
 #include <iostream>
 #include <algorithm>
 #include <cctype>
@@ -22,6 +23,16 @@ namespace {
         std::transform(result.begin(), result.end(), result.begin(),
             [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
         return result;
+    }
+
+    template<typename T>
+    bool readSetting(const std::string& text, T minimum, T maximum, T& destination) {
+        std::istringstream input(text);
+        input.imbue(std::locale::classic());
+        T value;
+        if (!(input >> value) || !input.eof() || !(value >= minimum && value <= maximum)) return false;
+        destination = value;
+        return true;
     }
 }
 
@@ -53,7 +64,7 @@ void Menu::loadConfig() {
 
     std::string line;
     while (std::getline(file, line)) {
-        line = trim(line);
+        line = trim(line.substr(0, line.find('#')));
         if (line.empty() || line[0] == '#') continue;
 
         size_t colon = line.find(':');
@@ -63,21 +74,22 @@ void Menu::loadConfig() {
         std::string value = trim(line.substr(colon + 1));
 
         if (key == "start_level") {
-            settings_.startLevel = std::stoi(value);
+            readSetting(value, 1, 10, settings_.startLevel);
         } else if (key == "trash_lines") {
-            settings_.trashLines = std::stoi(value);
+            readSetting(value, 0, 10, settings_.trashLines);
         } else if (key == "repeat_delay") {
-            settings_.repeatDelay = std::stof(value);
+            readSetting(value, 0.05f, 0.40f, settings_.repeatDelay);
         } else if (key == "repeat_interval") {
-            settings_.repeatInterval = std::stof(value);
+            readSetting(value, 0.01f, 0.10f, settings_.repeatInterval);
         } else if (key == "shader_enabled") {
-    #ifndef RETRIS_MIYOO_ALLIUM
-            settings_.shaderEnabled = (toLower(value) == "true" || value == "1");
-    #endif
+#ifndef RETRIS_MIYOO_ALLIUM
+            value = toLower(value);
+            if (value == "true" || value == "1") settings_.shaderEnabled = true;
+            if (value == "false" || value == "0") settings_.shaderEnabled = false;
+#endif
         } else if (key == "color_preset") {
-            colorPresetIndex_ = std::stoi(value);
             auto presets = getColorPresets();
-            if (colorPresetIndex_ >= 0 && colorPresetIndex_ < static_cast<int>(presets.size())) {
+            if (readSetting(value, 0, static_cast<int>(presets.size()) - 1, colorPresetIndex_)) {
                 settings_.blockColors = presets[colorPresetIndex_].colors;
             }
         }
@@ -233,12 +245,9 @@ void Menu::handleInput(SDL_Keycode key) {
     // Handle left/right arrows for adjustable items
     if (key == SDLK_LEFT || key == SDLK_RIGHT) {
         if (selectedIndex_ >= 0 && selectedIndex_ < static_cast<int>(items_.size())) {
-            if (key == SDLK_LEFT && items_[selectedIndex_].onLeft) {
-                items_[selectedIndex_].onLeft();
-                return;
-            }
-            if (key == SDLK_RIGHT && items_[selectedIndex_].onRight) {
-                items_[selectedIndex_].onRight();
+            const auto action = key == SDLK_LEFT ? items_[selectedIndex_].onLeft : items_[selectedIndex_].onRight;
+            if (action) {
+                action();
                 return;
             }
         }
@@ -261,8 +270,9 @@ void Menu::handleInput(SDL_Keycode key) {
         case SDLK_RETURN:
         case SDLK_SPACE:
             if (selectedIndex_ >= 0 && selectedIndex_ < static_cast<int>(items_.size())) {
-                if (items_[selectedIndex_].action) {
-                    items_[selectedIndex_].action();
+                const auto action = items_[selectedIndex_].action;
+                if (action) {
+                    action();
                 }
             }
             break;
