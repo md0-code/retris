@@ -1,7 +1,8 @@
 @echo off
-setlocal enabledelayedexpansion
+setlocal
+cd /d "%~dp0"
 
-set BUILD_DIR=build
+set BUILD_DIR=build/windows-x64
 set CONFIG=%1
 if "%CONFIG%"=="" set CONFIG=Release
 
@@ -12,7 +13,7 @@ echo Configuration: %CONFIG%
 echo.
 
 :: Configure CMake
-echo [1/2] Configuring CMake...
+echo [1/3] Configuring CMake...
 cmake -B "%BUILD_DIR%" -S . -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 if %ERRORLEVEL% neq 0 (
     echo ERROR: CMake configuration failed.
@@ -21,7 +22,7 @@ if %ERRORLEVEL% neq 0 (
 echo.
 
 :: Build
-echo [2/2] Building Retris (%CONFIG%)...
+echo [2/3] Building Retris (%CONFIG%)...
 cmake --build "%BUILD_DIR%" --config %CONFIG%
 if %ERRORLEVEL% neq 0 (
     echo ERROR: Build failed.
@@ -29,34 +30,6 @@ if %ERRORLEVEL% neq 0 (
 )
 echo.
 
-:: Copy to dist folder
-echo [3/3] Copying to dist folder...
-set DIST_DIR=dist
-if not exist "%DIST_DIR%" mkdir "%DIST_DIR%"
-copy /Y "%BUILD_DIR%\%CONFIG%\retris.exe" "%DIST_DIR%\retris.exe"
-if %ERRORLEVEL% neq 0 (
-    echo ERROR: Failed to copy executable.
-    exit /b %ERRORLEVEL%
-)
-echo.
-echo ========================================
-echo  Build succeeded!
-echo  Output: %DIST_DIR%\retris.exe
-echo ========================================
-if %ERRORLEVEL% neq 0 (
-    echo ERROR: Failed to copy executable.
-    exit /b %ERRORLEVEL%
-)
-echo.
-echo ========================================
-echo  Build succeeded!
-echo  Output: %DIST_DIR%\retris.exe
-echo ========================================
-echo  Build succeeded!
-echo  Output: %DIST_DIR%\retris.exe
-echo ========================================
-echo.
-echo ========================================
-echo  Build succeeded!
-echo  Output: %DIST_DIR%\retris.exe
-echo ========================================
+echo [3/3] Packaging Retris...
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1 -Binary "%BUILD_DIR%\%CONFIG%\retris.exe"
+exit /b %ERRORLEVEL%

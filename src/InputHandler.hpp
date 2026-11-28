@@ -9,9 +9,10 @@ class InputHandler {
 public:
     using Action = std::function<void()>;
 
-    void bind(SDL_Keycode key, Action action);
+    void bind(SDL_Keycode key, Action action, bool repeat = false);
     void handleEvent(const SDL_Event& event);
-    void update(); // for continuous key presses (soft drop)
+    void update(float deltaTime);
+    void resetRepeats();
 
     void setRepeatDelay(float delay) { repeatDelay_ = delay; }
     void setRepeatInterval(float interval) { repeatInterval_ = interval; }

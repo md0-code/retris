@@ -163,7 +163,7 @@ void main()
 		vec2 crtDistortion = vec2(CURVATURE_X, CURVATURE_Y) * 15;
 		vec2 curvedCoords = st * 2.0 - 1.0;
 		float curvedCoordsDistance = sqrt(curvedCoords.x * curvedCoords.x + curvedCoords.y * curvedCoords.y);
-		curvedCoords = curvedCoords / curvedCoordsDistance;
+		curvedCoords /= max(curvedCoordsDistance, 0.000001);
 		curvedCoords = curvedCoords * (1.0 - pow(vec2(1.0 - (curvedCoordsDistance / 1.4142135623730950488016887242097)), (1.0 / (1.0 + crtDistortion * 0.2))));
 		curvedCoords = curvedCoords / (1.0 - pow(vec2(0.29289321881345247559915563789515), (1.0 / (vec2(1.0) + crtDistortion * 0.2))));
 		uv = curvedCoords * 0.5 + 0.5;

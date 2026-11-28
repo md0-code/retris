@@ -2,7 +2,7 @@
 #include "Board.hpp"
 #include "Piece.hpp"
 #include "Utils.hpp"
-#include <queue>
+#include <memory>
 #include <random>
 
 namespace retris {
@@ -48,7 +48,7 @@ private:
     std::mt19937 rng_;
 
     void spawnPiece();
-    void updatePreview();
+    void activatePiece(PieceType type);
     PieceType getRandomPiece();
     float getDropInterval() const;
     void lockPieceAndSpawn();

@@ -18,6 +18,7 @@ extern "C" int main(int argc, char* argv[]) {
 
     Game game;
     Menu menu;
+    renderer.setShaderEnabled(menu.getSettings().shaderEnabled);
     InputHandler input;
 
     auto lastTime = std::chrono::steady_clock::now();
@@ -32,7 +33,8 @@ extern "C" int main(int argc, char* argv[]) {
             game.start(settings);
             input.setRepeatDelay(settings.repeatDelay);
             input.setRepeatInterval(settings.repeatInterval);
-            currentState = GameState::Playing;
+            input.resetRepeats();
+            currentState = game.getState();
             menu.resetStartFlag();
         }
         if (menu.shouldQuit()) {
@@ -48,16 +50,16 @@ extern "C" int main(int argc, char* argv[]) {
     // Game input bindings
     input.bind(SDLK_LEFT, [&]() {
         if (currentState == GameState::Playing) game.movePiece(-1, 0);
-    });
+    }, true);
     input.bind(SDLK_RIGHT, [&]() {
         if (currentState == GameState::Playing) game.movePiece(1, 0);
-    });
+    }, true);
     input.bind(SDLK_UP, [&]() {
         if (currentState == GameState::Playing) game.rotatePiece(true);
-    });
+    }, true);
     input.bind(SDLK_DOWN, [&]() {
         if (currentState == GameState::Playing) game.movePiece(0, 1);
-    });
+    }, true);
     input.bind(SDLK_SPACE, [&]() {
         if (currentState == GameState::Playing) game.hardDrop();
     });
@@ -68,13 +70,11 @@ extern "C" int main(int argc, char* argv[]) {
         if (currentState == GameState::Playing) {
             game.pause();
             currentState = GameState::Paused;
+            input.resetRepeats();
         } else if (currentState == GameState::Paused) {
             game.resume();
             currentState = GameState::Playing;
         }
-    });
-    input.bind(SDLK_F11, [&]() {
-        renderer.toggleFullscreen();
     });
 
     while (running) {
@@ -85,14 +85,19 @@ extern "C" int main(int argc, char* argv[]) {
 
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_KEYUP) input.handleEvent(event);
+            if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) input.resetRepeats();
             if (event.type == SDL_QUIT) {
                 running = false;
             }
             if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
-                if (event.key.keysym.sym == SDLK_ESCAPE) {
+                if (event.key.keysym.sym == SDLK_F11) {
+                    renderer.toggleFullscreen();
+                } else if (event.key.keysym.sym == SDLK_ESCAPE) {
                     if (currentState == GameState::Playing) {
                         game.pause();
                         currentState = GameState::Paused;
+                        input.resetRepeats();
                     } else if (currentState == GameState::Paused) {
                         currentState = GameState::Menu;
                     } else if (currentState == GameState::GameOver) {
@@ -104,17 +109,18 @@ extern "C" int main(int argc, char* argv[]) {
                 } else if (currentState == GameState::Menu || currentState == GameState::GameOver) {
                     if (currentState == GameState::GameOver && event.key.keysym.sym == SDLK_RETURN) {
                         currentState = GameState::Menu;
-                    } else {
+                    } else if (currentState == GameState::Menu) {
                         menuInput(event.key.keysym.sym);
                     }
-                } else {
+                } else if (currentState == GameState::Playing || event.key.keysym.sym == SDLK_p) {
                     input.handleEvent(event);
+                    currentState = game.getState();
                 }
             }
         }
 
         if (currentState == GameState::Playing) {
-            input.update();
+            input.update(deltaTime);
             game.update(deltaTime);
             if (game.getState() == GameState::GameOver) {
                 currentState = GameState::GameOver;
