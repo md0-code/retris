@@ -609,8 +609,9 @@ void Renderer::drawBlock(float x, float y, float size, const Color& color, bool 
         glEnd();
 
     } else {
+        const BlockShades shades = blockShades(color);
         glEnable(GL_BLEND);
-        glColor4ub(color.r, color.g, color.b, 255);
+        glColor4ub(shades.face.r, shades.face.g, shades.face.b, 255);
         glBegin(GL_QUADS);
         glVertex2f(x, y);
         glVertex2f(x + size - 1, y);
@@ -618,7 +619,7 @@ void Renderer::drawBlock(float x, float y, float size, const Color& color, bool 
         glVertex2f(x, y + size - 1);
         glEnd();
 
-        glColor4ub(255, 255, 255, 80);
+        glColor4ub(shades.light.r, shades.light.g, shades.light.b, 255);
         glBegin(GL_QUADS);
         glVertex2f(x + 1, y + 1);
         glVertex2f(x + size - 2, y + 1);
@@ -626,7 +627,7 @@ void Renderer::drawBlock(float x, float y, float size, const Color& color, bool 
         glVertex2f(x + 1, y + 4);
         glEnd();
 
-        glColor4ub(0, 0, 0, 80);
+        glColor4ub(shades.dark.r, shades.dark.g, shades.dark.b, 255);
         glBegin(GL_QUADS);
         glVertex2f(x + 1, y + size - 4);
         glVertex2f(x + size - 2, y + size - 4);

@@ -18,6 +18,14 @@ namespace {
         return s.substr(start, end - start + 1);
     }
 
+    // The settings file beside the program, wherever it is started from.
+    std::string configPath() {
+        char* base = SDL_GetBasePath();
+        std::string path = base ? base : "";
+        SDL_free(base);
+        return path + "retris.yaml";
+    }
+
     std::string toLower(const std::string& s) {
         std::string result = s;
         std::transform(result.begin(), result.end(), result.begin(),
@@ -57,7 +65,7 @@ Menu::~Menu() {
 }
 
 void Menu::loadConfig() {
-    std::ifstream file("retris.yaml");
+    std::ifstream file(configPath());
     if (!file) return;
 
     std::string line;
@@ -93,7 +101,7 @@ void Menu::loadConfig() {
 }
 
 void Menu::saveConfig() const {
-    std::ofstream file("retris.yaml");
+    std::ofstream file(configPath());
     if (!file) return;
 
     file << "# Retris configuration\n";

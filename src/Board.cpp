@@ -106,13 +106,6 @@ int Board::clearLines() {
     return linesCleared;
 }
 
-bool Board::isGameOver() const {
-    for (int x = 0; x < BOARD_WIDTH; ++x) {
-        if (grid_[0][x] != Color::Transparent) return true;
-    }
-    return false;
-}
-
 Color Board::getCell(int x, int y) const {
     if (x < 0 || x >= BOARD_WIDTH || y < 0 || y >= BOARD_HEIGHT) return Color::Transparent;
     return grid_[y][x];

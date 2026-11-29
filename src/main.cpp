@@ -54,9 +54,10 @@ extern "C" int main(int argc, char* argv[]) {
     input.bind(SDLK_RIGHT, [&]() {
         if (currentState == GameState::Playing) game.movePiece(1, 0);
     }, true);
+    // Rotation turns once per press; only the moves repeat while held.
     input.bind(SDLK_UP, [&]() {
         if (currentState == GameState::Playing) game.rotatePiece(true);
-    }, true);
+    });
     input.bind(SDLK_DOWN, [&]() {
         if (currentState == GameState::Playing) game.movePiece(0, 1);
     }, true);

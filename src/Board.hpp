@@ -14,7 +14,6 @@ public:
     bool isValidRotation(const Piece& piece, bool clockwise) const;
     void lockPiece(const Piece& piece, const Color& color);
     int clearLines();
-    bool isGameOver() const;
 
     Color getCell(int x, int y) const;
     bool isOccupied(int x, int y) const;

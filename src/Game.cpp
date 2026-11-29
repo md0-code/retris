@@ -153,11 +153,9 @@ void Game::lockPieceAndSpawn() {
         dropInterval_ = getDropInterval();
     }
 
-    if (board_.isGameOver()) {
-        state_ = GameState::GameOver;
-    } else {
-        spawnPiece();
-    }
+    // The game ends only when the next piece has no room to enter (activatePiece); a block in the top row alone
+    // does not end it.
+    spawnPiece();
 }
 
 } // namespace retris
