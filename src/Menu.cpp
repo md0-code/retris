@@ -276,8 +276,7 @@ void Menu::update(float /*deltaTime*/) {
 }
 
 void Menu::render(Renderer* renderer) const {
-    int windowW = 0, windowH = 0;
-    SDL_GetWindowSize(renderer->getWindow(), &windowW, &windowH);
+    const int windowW = renderer->viewWidth(), windowH = renderer->viewHeight();
 
     float centerX = windowW / 2.0f;
     float startY = windowH / 4.0f;

@@ -19,6 +19,9 @@ public:
     void toggleFullscreen();
     bool isFullscreen() const { return fullscreen_; }
     SDL_Window* getWindow() { return window_; }
+    // The 4:3 area of the window the game draws into.
+    int viewWidth() const { return currentWidth_; }
+    int viewHeight() const { return currentHeight_; }
 
     void renderMenu(const Menu& menu);
     void renderGame(const Game& game);
@@ -43,8 +46,12 @@ private:
     bool fullscreen_;
     int windowedWidth_;
     int windowedHeight_;
+    int windowWidth_;
+    int windowHeight_;
     int currentWidth_;
     int currentHeight_;
+    int viewX_;
+    int viewY_;
 
     bool shaderEnabled_;
     GLuint shaderProgram_;
@@ -56,6 +63,7 @@ private:
     bool compileShader();
     std::string buildFragmentShaderSource(const std::string& raw);
     bool recreateRenderTarget(int w, int h);
+    void fitView(int w, int h);
     void bindRenderTarget();
     void presentWithShader();
     void presentTexture();

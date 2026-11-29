@@ -1,4 +1,5 @@
 #include "Renderer.hpp"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <fstream>
@@ -154,10 +155,14 @@ Renderer::Renderer()
     , glContext_(nullptr)
     , font_(nullptr)
     , fullscreen_(false)
-    , windowedWidth_(800)
-    , windowedHeight_(700)
-    , currentWidth_(800)
-    , currentHeight_(700)
+    , windowedWidth_(960)
+    , windowedHeight_(720)
+    , windowWidth_(960)
+    , windowHeight_(720)
+    , currentWidth_(960)
+    , currentHeight_(720)
+    , viewX_(0)
+    , viewY_(0)
     , shaderEnabled_(false)
     , shaderProgram_(0)
     , screenTexture_(0)
@@ -227,12 +232,7 @@ bool Renderer::initialize() {
     }
 
     fullscreen_ = true;
-    windowedWidth_ = 800;
-    windowedHeight_ = 700;
-    currentWidth_ = dm.w;
-    currentHeight_ = dm.h;
-
-    glViewport(0, 0, currentWidth_, currentHeight_);
+    fitView(dm.w, dm.h);
     renderTargetReady_ = recreateRenderTarget(currentWidth_, currentHeight_);
 
     SDL_ShowWindow(window_);
@@ -312,13 +312,21 @@ void Renderer::toggleFullscreen() {
     }
     int w, h;
     SDL_GetWindowSize(window_, &w, &h);
-    currentWidth_ = w;
-    currentHeight_ = h;
-    glViewport(0, 0, w, h);
-    renderTargetReady_ = recreateRenderTarget(w, h);
+    fitView(w, h);
+    renderTargetReady_ = recreateRenderTarget(currentWidth_, currentHeight_);
     if (!renderTargetReady_) {
         shaderEnabled_ = false;
     }
+}
+
+// The game draws into the largest 4:3 area of the window, centred, with black bars beside or above it.
+void Renderer::fitView(int w, int h) {
+    windowWidth_ = w;
+    windowHeight_ = h;
+    currentWidth_ = std::min(w, h * 4 / 3);
+    currentHeight_ = std::min(h, w * 3 / 4);
+    viewX_ = (w - currentWidth_) / 2;
+    viewY_ = (h - currentHeight_) / 2;
 }
 
 void Renderer::setShaderEnabled(bool enabled) {
@@ -465,10 +473,11 @@ std::string Renderer::buildFragmentShaderSource(const std::string& raw) {
 void Renderer::bindRenderTarget() {
     if (renderTargetReady_) {
         glBindFramebuffer_ptr(GL_FRAMEBUFFER, framebuffer_);
+        glViewport(0, 0, currentWidth_, currentHeight_);
     } else {
         glBindFramebuffer_ptr(GL_FRAMEBUFFER, 0);
+        glViewport(viewX_, viewY_, currentWidth_, currentHeight_);
     }
-    glViewport(0, 0, currentWidth_, currentHeight_);
     glUseProgram_ptr(0);
     glDisable(GL_TEXTURE_2D);
 }
@@ -853,9 +862,10 @@ void Renderer::presentTexture() {
 void Renderer::present() {
     if (renderTargetReady_) {
         glBindFramebuffer_ptr(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, currentWidth_, currentHeight_);
+        glViewport(0, 0, windowWidth_, windowHeight_);
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
+        glViewport(viewX_, viewY_, currentWidth_, currentHeight_);
 
         if (shaderEnabled_ && shaderProgram_ != 0) {
             presentWithShader();
